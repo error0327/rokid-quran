@@ -1,0 +1,142 @@
+package dev.rokid.quran;
+
+import android.content.res.AssetManager;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
+import java.util.*;
+
+final class Mushaf {
+  record Word(int surah, int ayah, int page, float y, String text) {}
+
+  final ArrayList<Word> words = new ArrayList<>(80000);
+  final HashMap<String, ArrayList<Integer>> occurrences = new HashMap<>();
+  final String[] names = new String[115], arabic = new String[115];
+  final int[] firstWord = new int[115], pageFirst = new int[605];
+  final float[] top = new float[605], bottom = new float[605];
+  static final float WINDOW = .27f;
+
+  Mushaf(AssetManager assets) throws IOException {
+    try (BufferedReader r = reader(assets, "chapters.tsv")) {
+      for (String line; (line = r.readLine()) != null; ) {
+        String[] f = line.split("\t");
+        int id = Integer.parseInt(f[0]);
+        names[id] = f[1];
+        arabic[id] = f[2];
+      }
+    }
+    try (BufferedReader r = reader(assets, "bounds.tsv")) {
+      for (int p = 1; p <= 604; p++) {
+        String[] f = r.readLine().split("\t");
+        top[p] = Math.max(0, Integer.parseInt(f[0]) / 10000f - .01f);
+        bottom[p] = Math.max(top[p], Math.min(1, Integer.parseInt(f[1]) / 10000f + .01f) - WINDOW);
+      }
+    }
+    try (BufferedReader r = reader(assets, "words.tsv")) {
+      for (String line; (line = r.readLine()) != null; ) {
+        String[] f = line.split("\t", 6);
+        int s = Integer.parseInt(f[0]), a = Integer.parseInt(f[1]), p = Integer.parseInt(f[3]);
+        String key = normalize(f[5]);
+        int i = words.size();
+        if (i == 0 || words.get(i - 1).surah != s) firstWord[s] = i;
+        if (i == 0 || words.get(i - 1).page != p) pageFirst[p] = i;
+        words.add(new Word(s, a, p, Integer.parseInt(f[4]) / 10000f, key));
+        if (!key.isEmpty()) occurrences.computeIfAbsent(key, k -> new ArrayList<>()).add(i);
+      }
+    }
+  }
+
+  private static BufferedReader reader(AssetManager a, String name) throws IOException {
+    return new BufferedReader(new InputStreamReader(a.open(name), StandardCharsets.UTF_8));
+  }
+
+  static String normalize(String text) {
+    StringBuilder b = new StringBuilder();
+    String letters = Normalizer.normalize(text, Normalizer.Form.NFKC);
+    for (int i = 0; i < letters.length(); i++) {
+      char c = letters.charAt(i);
+      if (c == 'أ' || c == 'إ' || c == 'آ' || c == 'ٱ') c = 'ا';
+      if (c == 'ى' || c == 'ئ') c = 'ي';
+      if (c == 'ؤ') c = 'و';
+      if (c >= 'ء' && c <= 'ي' && c != 'ـ') b.append(c);
+    }
+    return b.toString();
+  }
+
+  float clamp(int page, float offset) {
+    return Math.min(bottom[page], Math.max(top[page], offset));
+  }
+
+  int surahAt(int page, float offset) {
+    int s = words.get(pageFirst[page]).surah;
+    for (int k = pageFirst[page]; k < words.size(); k++) {
+      Word w = words.get(k);
+      if (w.page != page || w.y > offset + .055f) break;
+      s = w.surah;
+    }
+    return s;
+  }
+
+  // Score contiguous phrases ending near exact word anchors. Only speech with a
+  // distinctive lead may move the reader. Nearby repeats can use a previous lock.
+  int locate(String transcript, int previous) {
+    List<String> query = new ArrayList<>();
+    for (String raw : transcript.split("\\s+")) {
+      String s = normalize(raw);
+      if (!s.isEmpty()) query.add(s);
+    }
+    int count = query.size();
+    if (count < 2) return -1;
+    int length = Math.min(count, 12), first = count - length;
+    HashSet<Integer> starts = new HashSet<>();
+    for (int j = 0; j < length; j++) {
+      List<Integer> hits = occurrences.get(query.get(first + j));
+      if (hits == null || hits.size() > 8000) continue;
+      for (int hit : hits) for (int drift = -1; drift <= 1; drift++) starts.add(hit - j + drift);
+    }
+    int best = 0, second = 0, bestEnd = -1;
+    HashMap<Integer, Integer> byEnd = new HashMap<>();
+    for (int start : starts) {
+      if (start < 0 || start >= words.size()) continue;
+      int wi = start, matched = 0, score = 0, last = -1, letters = 0;
+      for (int j = first; j < count && wi < words.size(); j++) {
+        String q = query.get(j);
+        if (!words.get(wi).text.equals(q)) {
+          if (wi + 1 < words.size() && words.get(wi + 1).text.equals(q)) {
+            wi++;
+            score--;
+          } else if (j + 1 < count && words.get(wi).text.equals(query.get(j + 1))) {
+            score--;
+            continue;
+          } else {
+            score -= 2;
+            wi++;
+            continue;
+          }
+        }
+        letters += q.length();
+        score += 4;
+        matched++;
+        last = wi++;
+      }
+      if (matched < 2 || letters < 7 || matched * 3 < length * 2 || last < 0) continue;
+      if (previous >= 0 && last >= previous - 5 && last <= previous + 24) score += 3;
+      byEnd.merge(last, score, Math::max);
+    }
+    for (Map.Entry<Integer, Integer> e : byEnd.entrySet()) {
+      if (e.getValue() > best) {
+        best = e.getValue();
+        bestEnd = e.getKey();
+      }
+    }
+    if (bestEnd < 0) return -1;
+    for (Map.Entry<Integer, Integer> e : byEnd.entrySet()) {
+      // Adjacent words in the same ayah are a single passage.
+      if (Math.abs(e.getKey() - bestEnd) <= 2
+          && words.get(e.getKey()).surah == words.get(bestEnd).surah
+          && words.get(e.getKey()).ayah == words.get(bestEnd).ayah) continue;
+      second = Math.max(second, e.getValue());
+    }
+    return best >= 8 && best - second >= 3 ? bestEnd : -1;
+  }
+}

@@ -1,0 +1,23 @@
+plugins { id 'com.android.application' version '8.13.2' }
+
+android {
+    namespace 'dev.rokid.quran'
+    compileSdk 35
+    ndkVersion '28.2.13676358'
+    defaultConfig {
+        applicationId 'dev.rokid.quran'
+        minSdk 29
+        targetSdk 32
+        versionCode 1
+        versionName '0.1.0'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+        externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static'; cppFlags '-std=c++17' } }
+        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+    }
+    externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1' } }
+    androidResources { noCompress += ['bin', 'webp'] }
+    useLibrary 'android.test.runner'
+    useLibrary 'android.test.base'
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    applicationVariants.configureEach { variant -> variant.outputs.configureEach { outputFileName = 'Rokid Quran.apk' } }
+}

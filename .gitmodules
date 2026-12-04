@@ -1,0 +1,3 @@
+[submodule "third_party/whisper"]
+	path = third_party/whisper
+	url = https://github.com/ggml-org/whisper.cpp.git
