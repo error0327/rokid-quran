@@ -4,6 +4,30 @@ import android.content.Context;
 import android.test.InstrumentationTestCase;
 
 public final class ReaderTests extends InstrumentationTestCase {
+  public void testRoomPickupMixesDistinctChannelsAndBalancesTheWearer() {
+    RoomChannels mixer = new RoomChannels();
+    short[] input = new short[RoomChannels.FRAME * RoomChannels.COUNT];
+    short[] mono = new short[RoomChannels.FRAME];
+    assertEquals(0, mixer.mix(input, mono));
+    for (int i = 0; i < mono.length; i++) {
+      int base = i * RoomChannels.COUNT;
+      int room = (i % 2 == 0 ? 100 : -100);
+      input[base] = (short) (room * 100);
+      input[base + 1] = (short) room;
+      input[base + 2] = (short) -room;
+      input[base + 3] = (short) (i % 4 < 2 ? 100 : -100);
+    }
+    assertEquals(4, mixer.mix(input, mono));
+    // The inverted channel reinforces the room voice. The louder wearer gets weight 0.01.
+    for (int i = 0; i < mono.length; i++) {
+      assertEquals(Math.round((3 * input[i * 4 + 1] + input[i * 4 + 3]) / 3.01), mono[i]);
+    }
+    for (int i = 0; i < mono.length; i++)
+      java.util.Arrays.fill(input, i * 4, i * 4 + 4, (short) (i % 2 == 0 ? 240 : -240));
+    assertEquals(1, mixer.mix(input, mono));
+    for (int i = 0; i < mono.length; i++) assertEquals(input[i * 4], mono[i]);
+  }
+
   public void testPackagedBookIconHasTransparentCutouts() {
     Context app = getInstrumentation().getTargetContext();
     android.graphics.drawable.Drawable icon = app.getDrawable(R.drawable.ic_quran);

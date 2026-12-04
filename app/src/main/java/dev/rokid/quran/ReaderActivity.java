@@ -19,7 +19,7 @@ public final class ReaderActivity extends Activity {
     SURAHS,
     SETTINGS,
     DISPLAY,
-    LANGUAGE
+    CHOICE
   }
 
   enum Mode {
@@ -46,7 +46,7 @@ public final class ReaderActivity extends Activity {
     R.string.full_page
   };
   private static final int[] SETTINGS = {
-    R.string.display, R.string.reading_speed, R.string.app_language
+    R.string.display, R.string.reading_speed, R.string.app_language, R.string.mic_sensitivity
   };
   private static final int[] DISPLAY = {
     R.string.move_up, R.string.center_display, R.string.move_down
@@ -58,7 +58,8 @@ public final class ReaderActivity extends Activity {
   private static final String[] LANGUAGES = {"العربية", "English"};
   private Context ui;
   private boolean arabic;
-  private int languageChoice;
+  private int choice;
+  private boolean openHall;
   private final Handler main = new Handler(Looper.getMainLooper());
   private SharedPreferences prefs;
   private Mushaf book;
@@ -95,6 +96,7 @@ public final class ReaderActivity extends Activity {
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     getWindow().getDecorView().setSystemUiVisibility(5894);
     prefs = getSharedPreferences("reader", MODE_PRIVATE);
+    openHall = prefs.getBoolean("openHall", false);
     setLanguage("ar".equals(prefs.getString("language", "en")));
     status = ui.getString(R.string.opening_book);
     page = Math.max(1, Math.min(604, prefs.getInt("page", 1)));
@@ -211,6 +213,7 @@ public final class ReaderActivity extends Activity {
     reciter =
         new Reciter(
             ui,
+            openHall,
             new Reciter.Listener() {
               public void status(String s) {
                 main.post(
@@ -367,9 +370,14 @@ public final class ReaderActivity extends Activity {
         screen = Screen.READER;
         save();
       }
-      case LANGUAGE -> {
-        setLanguage(languageChoice == 0);
-        prefs.edit().putString("language", arabic ? "ar" : "en").apply();
+      case CHOICE -> {
+        if (SETTINGS[setting] == R.string.app_language) {
+          setLanguage(choice == 0);
+          prefs.edit().putString("language", arabic ? "ar" : "en").apply();
+        } else {
+          openHall = choice == 1;
+          prefs.edit().putBoolean("openHall", openHall).apply();
+        }
         screen = Screen.SETTINGS;
       }
       case SETTINGS -> {
@@ -380,8 +388,8 @@ public final class ReaderActivity extends Activity {
           speed = (speed + 1) % SPEED.length;
           save();
         } else {
-          languageChoice = arabic ? 0 : 1;
-          screen = Screen.LANGUAGE;
+          choice = savedChoice();
+          screen = Screen.CHOICE;
         }
       }
       case DISPLAY -> {
@@ -402,7 +410,7 @@ public final class ReaderActivity extends Activity {
     hud.pendingTap = PendingTap.NONE;
     switch (screen) {
       case SURAHS -> surah = 1 + Math.floorMod(surah - 1 + direction, 114);
-      case LANGUAGE -> languageChoice = Math.floorMod(languageChoice + direction, LANGUAGES.length);
+      case CHOICE -> choice = Math.floorMod(choice + direction, 2);
       case SETTINGS -> setting = Math.floorMod(setting + direction, SETTINGS.length);
       case DISPLAY -> displayChoice = Math.floorMod(displayChoice + direction, DISPLAY.length);
       case MENU -> menu = Math.floorMod(menu + direction, MENU.length);
@@ -441,7 +449,7 @@ public final class ReaderActivity extends Activity {
     hud.pendingTap = PendingTap.NONE;
     if (screen == Screen.MENU) {
       finishAndRemoveTask();
-    } else if (screen == Screen.DISPLAY || screen == Screen.LANGUAGE) {
+    } else if (screen == Screen.DISPLAY || screen == Screen.CHOICE) {
       screen = Screen.SETTINGS;
       refresh();
     } else if (screen == Screen.READER && book == null) super.onBackPressed();
@@ -520,20 +528,27 @@ public final class ReaderActivity extends Activity {
               case DISPLAY ->
                   ui.getString(
                       R.string.item_value, ui.getString(DISPLAY[displayChoice]), displayHeight());
-              case LANGUAGE ->
+              case CHOICE ->
                   ui.getString(
-                      R.string.item_value,
-                      ui.getString(R.string.app_language),
-                      languageRow(languageChoice));
+                      R.string.item_value, ui.getString(SETTINGS[setting]), choiceRow(choice));
             };
     hud.setContentDescription(label);
     hud.invalidate();
   }
 
-  private String languageRow(int index) {
-    return index == (arabic ? 0 : 1)
-        ? ui.getString(R.string.selected_language, LANGUAGES[index])
-        : LANGUAGES[index];
+  private int savedChoice() {
+    if (SETTINGS[setting] == R.string.app_language) return arabic ? 0 : 1;
+    return openHall ? 1 : 0;
+  }
+
+  private String choiceName(int index) {
+    if (SETTINGS[setting] == R.string.app_language) return LANGUAGES[index];
+    return ui.getString(index == 0 ? R.string.personal_reading : R.string.hall_reading);
+  }
+
+  private String choiceRow(int index) {
+    String name = choiceName(index);
+    return index == savedChoice() ? ui.getString(R.string.selected_choice, name) : name;
   }
 
   private String displayHeight() {
@@ -543,7 +558,7 @@ public final class ReaderActivity extends Activity {
   private String settingValue() {
     if (SETTINGS[setting] == R.string.display) return displayHeight();
     if (SETTINGS[setting] == R.string.reading_speed) return ui.getString(SPEED[speed]);
-    return LANGUAGES[arabic ? 0 : 1];
+    return choiceName(savedChoice());
   }
 
   private int displayedSurah() {
@@ -755,7 +770,7 @@ public final class ReaderActivity extends Activity {
 
     private void drawList(Canvas c) {
       boolean index = screen == Screen.SURAHS, settings = screen == Screen.SETTINGS;
-      boolean languages = screen == Screen.LANGUAGE;
+      boolean choices = screen == Screen.CHOICE;
       int title, current, count;
       switch (screen) {
         case SURAHS -> {
@@ -773,10 +788,10 @@ public final class ReaderActivity extends Activity {
           current = displayChoice;
           count = DISPLAY.length;
         }
-        case LANGUAGE -> {
-          title = R.string.app_language;
-          current = languageChoice;
-          count = LANGUAGES.length;
+        case CHOICE -> {
+          title = SETTINGS[setting];
+          current = choice;
+          count = 2;
         }
         default -> {
           title = R.string.reader_menu;
@@ -794,13 +809,13 @@ public final class ReaderActivity extends Activity {
             21,
             quiet,
             Paint.Align.RIGHT);
-      for (int row = 0; row < (languages ? count : 3); row++) {
-        int i = languages ? row : Math.floorMod(current + row - 1, count);
-        int y = languages ? 286 + row * 68 : 252 + row * 68;
+      for (int row = 0; row < (choices ? count : 3); row++) {
+        int i = choices ? row : Math.floorMod(current + row - 1, count);
+        int y = choices ? 286 + row * 68 : 252 + row * 68;
         String s =
             switch (screen) {
               case SURAHS -> ui.getString(R.string.index_name, i + 1, surahName(i + 1));
-              case LANGUAGE -> languageRow(i);
+              case CHOICE -> choiceRow(i);
               case SETTINGS -> ui.getString(SETTINGS[i]);
               case DISPLAY -> ui.getString(DISPLAY[i]);
               default -> ui.getString(MENU[i]);

@@ -37,6 +37,8 @@ final class Reciter {
   private final short[] ring = new short[RATE * 6];
   private final Context app;
   private final Listener events;
+  private final boolean openHall;
+  private volatile int pickupChannels = -1;
   private volatile boolean stopped;
   private long handle, written, voiced;
   private long captured, lastVoiceFrame;
@@ -45,8 +47,9 @@ final class Reciter {
   private boolean hasSignal;
   private AudioRecord mic;
 
-  Reciter(Context context, Listener events) {
+  Reciter(Context context, boolean openHall, Listener events) {
     app = context;
+    this.openHall = openHall;
     this.events = events;
   }
 
@@ -88,7 +91,7 @@ final class Reciter {
       synchronized (this) {
         handle = local;
       }
-      events.status(app.getString(R.string.mic_ready));
+      events.status(micStatus(R.string.mic_ready));
       long readyAt = SystemClock.elapsedRealtime();
       String lastHint = "";
       long last = 0, lastVoice = 0;
@@ -100,10 +103,7 @@ final class Reciter {
                   || voiced <= lastVoice
                   || (written - last < RATE * 3 / 2 && written - voiced < RATE / 2))) {
             if (voiced == 0 && SystemClock.elapsedRealtime() - readyAt >= 2200) {
-              String hint =
-                  hasSignal
-                      ? app.getString(R.string.mic_quiet)
-                      : app.getString(R.string.mic_no_signal);
+              String hint = micStatus(hasSignal ? R.string.mic_quiet : R.string.mic_no_signal);
               if (!hint.equals(lastHint)) {
                 events.status(hint);
                 lastHint = hint;
@@ -121,7 +121,7 @@ final class Reciter {
           last = written;
           lastVoice = voiced;
         }
-        events.status(app.getString(R.string.mic_matching));
+        events.status(micStatus(R.string.mic_matching));
         liftQuietAudio(samples);
         String transcript = decode(local, samples);
         if (!stopped) events.heard(transcript);
@@ -132,7 +132,9 @@ final class Reciter {
             e.getMessage() == null ? app.getString(R.string.mic_unavailable) : e.getMessage());
     } finally {
       stop();
-      if (mic != null && mic.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) mic.stop();
+      synchronized (this) {
+        if (mic != null && mic.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) mic.stop();
+      }
       if (capture != null)
         try {
           capture.join();
@@ -149,41 +151,128 @@ final class Reciter {
     }
   }
 
+  private String micStatus(int message) {
+    String text = app.getString(message);
+    int channels = pickupChannels;
+    if (!openHall || channels < 0) return text;
+    String pickup =
+        channels > 1
+            ? app.getString(R.string.room_channels, channels)
+            : app.getString(channels == 1 ? R.string.standard_pickup : R.string.room_pickup);
+    return app.getString(R.string.pickup_status, pickup, text);
+  }
+
   private Input openMicrophone() throws IOException {
     int min =
         AudioRecord.getMinBufferSize(
             RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-    try {
-      mic = startRecorder(MediaRecorder.AudioSource.MIC, Math.max(min, RATE));
-    } catch (IOException | IllegalArgumentException | IllegalStateException primary) {
-      mic = startRecorder(MediaRecorder.AudioSource.VOICE_RECOGNITION, Math.max(min, RATE));
+    if (openHall) {
+      try {
+        mic =
+            startRecorder(
+                MediaRecorder.AudioSource.MIC,
+                Math.max(min, RoomChannels.FRAME * 8) * RoomChannels.COUNT,
+                true);
+        return roomInput();
+      } catch (SecurityException e) {
+        throw e;
+      } catch (RuntimeException | IOException unavailable) {
+        android.util.Log.i("QuranMic", "Room input unavailable; using mono", unavailable);
+      }
     }
+    return openMono(min);
+  }
+
+  private Input openMono(int min) throws IOException {
+    try {
+      mic = startRecorder(MediaRecorder.AudioSource.MIC, Math.max(min, RATE), false);
+    } catch (IOException | IllegalArgumentException | IllegalStateException primary) {
+      mic = startRecorder(MediaRecorder.AudioSource.VOICE_RECOGNITION, Math.max(min, RATE), false);
+    }
+    pickupChannels = 1;
     return block -> mic.read(block, 0, block.length);
   }
 
-  private AudioRecord startRecorder(int source, int bufferSize) throws IOException {
+  private Input roomInput() {
+    pickupChannels = 0;
+    RoomChannels mixer = new RoomChannels();
+    short[] interleaved = new short[RoomChannels.COUNT * RoomChannels.FRAME];
+    return block -> {
+      int filled = 0;
+      while (!stopped && filled < interleaved.length) {
+        int n = mic.read(interleaved, filled, interleaved.length - filled);
+        if (n <= 0) return n;
+        filled += n;
+      }
+      if (stopped) return 0;
+      pickupChannels = Math.max(pickupChannels, mixer.mix(interleaved, block));
+      return RoomChannels.FRAME;
+    };
+  }
+
+  private AudioRecord startRecorder(int source, int bufferSize, boolean room) throws IOException {
     AudioRecord recorder =
-        new AudioRecord(
-            source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize);
-    boolean started = false;
+        room
+            ? new AudioRecord.Builder()
+                .setAudioSource(source)
+                .setAudioFormat(
+                    new AudioFormat.Builder()
+                        .setSampleRate(RATE)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelIndexMask((1 << RoomChannels.COUNT) - 1)
+                        .build())
+                .setBufferSizeInBytes(bufferSize)
+                .build()
+            : new AudioRecord(
+                source,
+                RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                bufferSize);
+    boolean ready = false;
     try {
-      if (recorder.getState() != AudioRecord.STATE_INITIALIZED)
+      if (recorder.getState() != AudioRecord.STATE_INITIALIZED
+          || (room && recorder.getChannelCount() != RoomChannels.COUNT))
         throw new IOException(app.getString(R.string.mic_unavailable));
+      AudioManager audio = app.getSystemService(AudioManager.class);
       if (source == MediaRecorder.AudioSource.MIC) {
-        AudioManager audio = app.getSystemService(AudioManager.class);
+        AudioDeviceInfo first = null, array = null;
+        int builtIns = 0;
         for (AudioDeviceInfo device : audio.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
-          if (device.getType() == AudioDeviceInfo.TYPE_BUILTIN_MIC) {
-            recorder.setPreferredDevice(device);
-            break;
-          }
+          if (device.getType() != AudioDeviceInfo.TYPE_BUILTIN_MIC) continue;
+          builtIns++;
+          if (first == null) first = device;
+          if (room && array == null)
+            for (int count : device.getChannelCounts())
+              if (count == RoomChannels.COUNT) array = device;
+        }
+        AudioDeviceInfo preferred =
+            array != null ? array : (!openHall || builtIns == 1 ? first : null);
+        if (preferred != null) recorder.setPreferredDevice(preferred);
+      }
+      if (openHall) {
+        try {
+          recorder.setPreferredMicrophoneDirection(MicrophoneDirection.MIC_DIRECTION_UNSPECIFIED);
+          recorder.setPreferredMicrophoneFieldDimension(-1f);
+        } catch (UnsupportedOperationException ignored) {
+          // The four-channel input can still be available without direction control.
         }
       }
       recorder.startRecording();
-      started = recorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING;
-      if (!started) throw new IOException(app.getString(R.string.mic_unavailable));
+      if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING)
+        throw new IOException(app.getString(R.string.mic_unavailable));
+      if (room) {
+        for (AudioRecordingConfiguration config : audio.getActiveRecordingConfigurations()) {
+          if (config.getClientAudioSessionId() != recorder.getAudioSessionId()) continue;
+          int channels = config.getFormat().getChannelCount();
+          if (channels > 0 && channels < RoomChannels.COUNT)
+            throw new IOException("Device supplied only " + channels + " capture channels");
+        }
+      }
+      ready = true;
       return recorder;
     } finally {
-      if (!started) recorder.release();
+      if (!ready) recorder.release();
     }
   }
 
@@ -196,45 +285,69 @@ final class Reciter {
   }
 
   private void capture(Input input) {
-    short[] block = new short[800];
     try {
-      while (!stopped) {
-        int n = input.read(block);
-        if (n <= 0) {
-          if (!stopped) throw new IllegalStateException(app.getString(R.string.mic_disconnected));
-          break;
-        }
-        long energy = 0, sum = 0;
-        for (int i = 0; i < n; i++) {
-          sum += block[i];
-          energy += (long) block[i] * block[i];
-        }
-        double mean = sum / (double) n;
-        double rms = Math.sqrt(Math.max(0, energy / (double) n - mean * mean));
-        if (noiseRms < 0) noiseRms = rms;
-        boolean sound = rms > Math.max(8, noiseRms * 1.8);
-        noiseRms += (rms - noiseRms) * (rms < noiseRms ? .35 : .01);
+      try {
+        captureFrames(input);
+      } catch (RuntimeException failure) {
         synchronized (this) {
-          captured += n;
-          if (rms > 1) hasSignal = true;
-          // Keep the end of a phrase available while the model starts or is busy.
-          // A fresh phrase after a pause should not inherit words from the last one.
-          if (sound && captured - lastVoiceFrame > RATE * 2L) available = 0;
-          if (!sound && available >= RATE * 2 && written - voiced >= RATE) continue;
-          for (int i = 0; i < n; i++) {
-            ring[(int) (written++ % ring.length)] = block[i];
-          }
-          available = Math.min(ring.length, available + n);
-          if (sound) {
-            voiced = written;
-            lastVoiceFrame = captured;
-          }
-          notifyAll();
+          if (stopped) return;
+          if (!openHall
+              || mic == null
+              || mic.getChannelCount() != RoomChannels.COUNT
+              || failure instanceof SecurityException) throw failure;
+          android.util.Log.i("QuranMic", "Room capture stopped; switching to mono", failure);
+          mic.release();
+          mic = null;
+          input =
+              openMono(
+                  AudioRecord.getMinBufferSize(
+                      RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT));
+          available = 0;
+          noiseRms = -1;
         }
+        captureFrames(input);
       }
-    } catch (RuntimeException e) {
+    } catch (RuntimeException | IOException e) {
       if (!stopped) events.error(app.getString(R.string.mic_disconnected));
       stop();
+    }
+  }
+
+  private void captureFrames(Input input) {
+    short[] block = new short[800];
+    while (!stopped) {
+      int n = input.read(block);
+      if (n <= 0) {
+        if (!stopped) throw new IllegalStateException(app.getString(R.string.mic_disconnected));
+        break;
+      }
+      long energy = 0, sum = 0;
+      for (int i = 0; i < n; i++) {
+        sum += block[i];
+        energy += (long) block[i] * block[i];
+      }
+      double mean = sum / (double) n;
+      double rms = Math.sqrt(Math.max(0, energy / (double) n - mean * mean));
+      if (noiseRms < 0) noiseRms = rms;
+      boolean sound = rms > Math.max(8, noiseRms * 1.8);
+      noiseRms += (rms - noiseRms) * (rms < noiseRms ? .35 : .01);
+      synchronized (this) {
+        captured += n;
+        if (rms > 1) hasSignal = true;
+        // Keep the end of a phrase available while the model starts or is busy.
+        // A fresh phrase after a pause should not inherit words from the last one.
+        if (sound && captured - lastVoiceFrame > RATE * 2L) available = 0;
+        if (!sound && available >= RATE * 2 && written - voiced >= RATE) continue;
+        for (int i = 0; i < n; i++) {
+          ring[(int) (written++ % ring.length)] = block[i];
+        }
+        available = Math.min(ring.length, available + n);
+        if (sound) {
+          voiced = written;
+          lastVoiceFrame = captured;
+        }
+        notifyAll();
+      }
     }
   }
 }

@@ -32,7 +32,7 @@
     <string name="menu_label">"Menu, %1$s"</string>
     <string name="surah_label">"Surahs, %1$d, %2$s"</string>
     <string name="item_value">"%1$s, %2$s"</string>
-    <string name="selected_language">"%1$s ✓"</string>
+    <string name="selected_choice">"%1$s ✓"</string>
     <string name="page_number">"Page %1$d"</string>
     <string name="reader_menu">"Reader menu"</string>
     <string name="index_count">"%1$d / %2$d"</string>
@@ -49,4 +49,11 @@
     <string name="model_error">"Cannot load recitation model"</string>
     <string name="mic_unavailable">"Microphone unavailable"</string>
     <string name="mic_disconnected">"Microphone disconnected"</string>
+    <string name="mic_sensitivity">"Microphone sensitivity"</string>
+    <string name="personal_reading">"Personal reading"</string>
+    <string name="hall_reading">"Open hall reading"</string>
+    <string name="room_channels">"Room %1$d ch"</string>
+    <string name="standard_pickup">"Standard pickup"</string>
+    <string name="room_pickup">"Room pickup"</string>
+    <string name="pickup_status">"%1$s · %2$s"</string>
 </resources>
