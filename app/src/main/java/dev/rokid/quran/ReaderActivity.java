@@ -109,6 +109,7 @@ public final class ReaderActivity extends Activity {
 
   @Override
   public void onPause() {
+    hud.menuTapPending = false;
     lastSwipeDirection = 0;
     foreground = false;
     stopMic();
@@ -252,6 +253,7 @@ public final class ReaderActivity extends Activity {
   }
 
   private void openMenu() {
+    hud.menuTapPending = false;
     stopMic();
     mode = Mode.READY;
     screen = Screen.MENU;
@@ -271,6 +273,7 @@ public final class ReaderActivity extends Activity {
 
   private void tap() {
     if (book == null) return;
+    hud.menuTapPending = false;
     lastSwipeDirection = 0;
     switch (screen) {
       case READER -> {
@@ -336,6 +339,7 @@ public final class ReaderActivity extends Activity {
 
   private void move(int direction) {
     if (book == null) return;
+    hud.menuTapPending = false;
     switch (screen) {
       case SURAHS -> surah = 1 + Math.floorMod(surah - 1 + direction, 114);
       case SETTINGS -> setting = Math.floorMod(setting + direction, SETTINGS.length);
@@ -368,8 +372,8 @@ public final class ReaderActivity extends Activity {
   public void onBackPressed() {
     lastSwipeDirection = 0;
     if (screen == Screen.MENU) {
-      screen = Screen.READER;
-      refresh();
+      hud.menuTapPending = false;
+      finishAndRemoveTask();
     } else if (screen == Screen.READER && book == null) super.onBackPressed();
     else openMenu();
   }
@@ -482,7 +486,7 @@ public final class ReaderActivity extends Activity {
     private final int bright = Color.rgb(138, 255, 137), quiet = Color.rgb(103, 208, 113);
     private final LightingColorFilter green = new LightingColorFilter(bright, 0);
     private float downX, downY;
-    private boolean fingerDown, longPressed;
+    private boolean fingerDown, longPressed, menuTapPending;
 
     Hud() {
       super(ReaderActivity.this);
@@ -509,7 +513,22 @@ public final class ReaderActivity extends Activity {
               @Override
               public boolean onSingleTapUp(android.view.MotionEvent e) {
                 float dx = e.getX() - downX, dy = e.getY() - downY;
-                if (Math.max(Math.abs(dx), Math.abs(dy)) < getWidth() * .055f) performClick();
+                if (Math.max(Math.abs(dx), Math.abs(dy)) < getWidth() * .055f) {
+                  if (screen == Screen.MENU) menuTapPending = true;
+                  else performClick();
+                }
+                return true;
+              }
+
+              @Override
+              public boolean onSingleTapConfirmed(MotionEvent e) {
+                if (menuTapPending && screen == Screen.MENU) performClick();
+                return true;
+              }
+
+              @Override
+              public boolean onDoubleTap(MotionEvent e) {
+                if (menuTapPending && screen == Screen.MENU) onBackPressed();
                 return true;
               }
 
@@ -641,7 +660,7 @@ public final class ReaderActivity extends Activity {
       String hint =
           settings
               ? "Height " + (height > 0 ? "+" : "") + height + "  ·  " + SPEED[speed]
-              : "Swipe to browse  ·  Tap to select";
+              : index ? "Swipe to browse  ·  Tap to select" : "Tap to select  ·  Double-tap to exit";
       label(c, hint, 240, 474, 20, quiet, Paint.Align.CENTER);
     }
   }

@@ -67,6 +67,14 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
             key(t + 2400, KeyEvent.KEYCODE_DPAD_LEFT, 0);
             key(t + 2415, KeyEvent.KEYCODE_DPAD_UP, 0);
             assertTrue(label(), label().startsWith("Move up,"));
+            reader.onBackPressed();
+            key(t + 2800, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+            touch(t + 2900, t + 2900, MotionEvent.ACTION_DOWN, 230);
+            touch(t + 2900, t + 2920, MotionEvent.ACTION_UP, 230);
+            assertEquals("Menu, Surahs", label());
+            touch(t + 3020, t + 3020, MotionEvent.ACTION_DOWN, 230);
+            touch(t + 3020, t + 3040, MotionEvent.ACTION_UP, 230);
+            assertTrue("Double-tapping the main menu must exit the reader", reader.isFinishing());
           });
     } finally {
       test.runOnMainSync(reader::finish);
