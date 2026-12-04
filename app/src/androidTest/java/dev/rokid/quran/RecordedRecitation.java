@@ -126,6 +126,47 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     assertTrue(label(), label().contains("page 4, Continue  ·  2:17"));
   }
 
+  public void testMissedPageEndingShowsNextLinesAndRecovers() throws Exception {
+    short[] end = read(new File(activity.getFilesDir(), "page-end-002016.pcm"));
+    short[] joined = read(new File(activity.getFilesDir(), "qa-2-17-4-from-2-16-3.pcm"));
+    // Omit the final seconds of 2:16, pause at the page break, then resume at 2:17.
+    int cut = 16000 * 7, resume = 16000 * 22;
+    short[] skipped = new short[resume + joined.length - end.length];
+    System.arraycopy(end, 0, skipped, 0, cut);
+    System.arraycopy(joined, end.length, skipped, resume, joined.length - end.length);
+    play(skipped);
+    await("page 3, Following  ·  2:16", 18000);
+    SystemClock.sleep(1600);
+    Bitmap frame = hudFrame();
+    assertTrue(label(), label().contains("page 3, Following"));
+    Mushaf book = new Mushaf(activity.getAssets());
+    Bitmap next;
+    try (InputStream in = activity.getAssets().open("pages/004.webp")) {
+      next = BitmapFactory.decodeStream(in);
+    }
+    int top = 220 + activity.getSharedPreferences("reader", 0).getInt("height", 0) * 17;
+    float scale = 446f / next.getWidth();
+    int first = Math.round(book.top[4] * next.getHeight());
+    // Look for the printed opening of page 4 below the last lines of page 3.
+    boolean found = false;
+    for (int seam = 24; seam < 174 && !found; seam++) {
+      int ink = 0, hits = 0;
+      for (int y = 2; y < 26; y += 2) {
+        for (int x = 5; x < 440; x++) {
+          if (Color.green(
+                  next.getPixel((int) ((x + .5f) / scale), first + (int) ((y + .5f) / scale)))
+              > 180) {
+            ink++;
+            if (Color.green(frame.getPixel(12 + x, top + seam + y)) > 80) hits++;
+          }
+        }
+      }
+      found = ink > 110 && hits > ink * .8;
+    }
+    assertTrue("Page 4 opening should already be readable alongside page 3", found);
+    await("page 4, Following  ·  2:17", 40000);
+  }
+
   public void testOpeningAyahStaysAtTopOfPrintedPage() throws Exception {
     play(read(new File(activity.getFilesDir(), "qa-2-6-3.pcm")));
     await("page 3, Following  ·  2:6", 20000);

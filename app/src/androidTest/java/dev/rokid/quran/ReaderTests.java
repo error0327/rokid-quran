@@ -63,7 +63,7 @@ public final class ReaderTests extends InstrumentationTestCase {
     int last = book.pageFirst[4] - 1; // Al-Baqarah 2:16 occupies two lines on page 3.
     int first = last - 10;
     for (int i = first; i < last; i++) {
-      assertEquals(book.bottom[3], book.voiceOffset(i), .0001f);
+      assertTrue(book.voiceOffset(i) > book.bottom[3] + Mushaf.PAGE_GAP);
       assertFalse(book.turnsPageAfter(i));
     }
     assertTrue(book.turnsPageAfter(last));
@@ -79,7 +79,11 @@ public final class ReaderTests extends InstrumentationTestCase {
       int end = p == 604 ? book.words.size() : book.pageFirst[p + 1];
       assertEquals(
           "Opening of page " + p, book.top[p], book.voiceOffset(book.pageFirst[p]), .0001f);
-      assertEquals("End of page " + p, book.bottom[p], book.voiceOffset(end - 1), .0001f);
+      if (p == 604) assertEquals(book.bottom[p], book.voiceOffset(end - 1), .0001f);
+      else
+        assertTrue(
+            "Next page visible from page " + p,
+            book.voiceOffset(end - 1) > book.bottom[p] + Mushaf.PAGE_GAP);
     }
   }
 }

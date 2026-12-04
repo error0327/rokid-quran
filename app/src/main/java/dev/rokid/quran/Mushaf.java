@@ -15,6 +15,7 @@ final class Mushaf {
   final int[] firstWord = new int[115], pageFirst = new int[605];
   final float[] top = new float[605], bottom = new float[605];
   static final float WINDOW = .27f;
+  static final float PAGE_GAP = .032f;
   final WordInk wordInk;
 
   Mushaf(AssetManager assets) throws IOException {
@@ -69,6 +70,11 @@ final class Mushaf {
     return Math.min(bottom[page], Math.max(top[page], offset));
   }
 
+  // Distance between the two bitmap origins after trimming empty margins.
+  float pageStride(int page) {
+    return bottom[page] + WINDOW + PAGE_GAP - top[page + 1];
+  }
+
   boolean turnsPageAfter(int position) {
     Word word = words.get(position);
     return word.page < 604 && position + 1 == pageFirst[word.page + 1];
@@ -82,10 +88,12 @@ final class Mushaf {
         && words.get(last + 1).page == word.page
         && sameAyah(words.get(last + 1), word)) last++;
     float start = words.get(first).y, end = words.get(last).y;
-    // Keep the opening and closing lines in their printed positions while they fit.
+    // Hold the opening at the top. Near the bottom, leave room to read onto the next page.
     float lineHeight = 1f / 15;
     if (first == pageFirst[word.page] && word.y + lineHeight / 2 <= top[word.page] + WINDOW)
       return top[word.page];
+    if (word.page < 604 && word.y >= bottom[word.page] + WINDOW * .45f)
+      return Math.max(top[word.page], word.y - .055f);
     if ((last + 1 == words.size() || words.get(last + 1).page != word.page)
         && word.y - lineHeight / 2 >= bottom[word.page]) return bottom[word.page];
     float center = end - start + lineHeight <= WINDOW ? (start + end) / 2 : word.y;
