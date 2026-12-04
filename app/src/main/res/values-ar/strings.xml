@@ -21,6 +21,7 @@
     <string name="retry">"%1$s  ·  انقر للمحاولة مجددًا"</string>
     <string name="no_match">"لم يتضح الموضع بعد · واصل التلاوة"</string>
     <string name="following">"متابعة التلاوة · سورة %1$d، آية %2$d"</string>
+    <string name="continue_from">"تابع من سورة %1$d، آية %2$d"</string>
     <string name="mic_permission">"يلزم السماح باستخدام الميكروفون"</string>
     <string name="manual_hint">"اسحب للقراءة · انقر لتشغيل الميكروفون"</string>
     <string name="scroll_hint">"تمرير تلقائي · %1$s · انقر للإيقاف المؤقت"</string>

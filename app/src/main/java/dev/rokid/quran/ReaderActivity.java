@@ -178,6 +178,7 @@ public final class ReaderActivity extends Activity {
       reciter = null;
     }
     if (mode == Mode.LISTEN) {
+      offset = book.clamp(page, offset);
       mode = Mode.READY;
       status = "";
     }
@@ -246,17 +247,20 @@ public final class ReaderActivity extends Activity {
       }
       return;
     }
-    lock = next;
     Mushaf.Word w = book.words.get(next);
-    preferredSurah = w.surah();
-    boolean change = w.page() != page;
-    page = w.page();
-    float target = book.clamp(page, w.y() - .075f);
-    if (change) {
-      if (followScroll != null) followScroll.cancel();
-      offset = w.y() < book.top[page] + .18f ? book.top[page] : target;
-    } else if (w.y() < offset + .028f || w.y() > offset + Mushaf.WINDOW * .54f) {
-      if (followScroll != null) followScroll.cancel();
+    // Overlapping recognition windows can report the last phrase again after a turn.
+    if (w.page() == page - 1 && next <= lock && next >= lock - 12) return;
+    boolean turn = book.turnsPageAfter(next);
+    Mushaf.Word visible = turn ? book.words.get(next + 1) : w;
+    boolean change = visible.page() != page;
+    lock = next;
+    page = visible.page();
+    preferredSurah = visible.surah();
+    float target = turn ? book.top[page] : book.voiceOffset(next);
+    if (followScroll != null) followScroll.cancel();
+    if (change || turn) {
+      offset = target;
+    } else if (Math.abs(offset - target) > .0001f) {
       followScroll = android.animation.ValueAnimator.ofFloat(offset, target);
       followScroll.setDuration(260);
       followScroll.addUpdateListener(
@@ -266,7 +270,9 @@ public final class ReaderActivity extends Activity {
           });
       followScroll.start();
     }
-    status = ui.getString(R.string.following, w.surah(), w.ayah());
+    status =
+        ui.getString(
+            turn ? R.string.continue_from : R.string.following, visible.surah(), visible.ayah());
     refresh();
   }
 
@@ -524,7 +530,7 @@ public final class ReaderActivity extends Activity {
   }
 
   private int displayedSurah() {
-    if (lock >= 0) return book.words.get(lock).surah();
+    if (lock >= 0 && book.words.get(lock).page() == page) return book.words.get(lock).surah();
     if (preferredSurah >= 1 && preferredSurah <= 114) {
       Mushaf.Word start = book.words.get(book.firstWord[preferredSurah]);
       if (start.page() == page && start.y() >= offset && start.y() < offset + Mushaf.WINDOW)
@@ -711,17 +717,20 @@ public final class ReaderActivity extends Activity {
       label(c, ui.getString(R.string.page_number, page), 462, 191, 21, quiet, Paint.Align.RIGHT);
       if (bitmap != null) {
         int h = bitmap.getHeight(), y = Math.round(offset * h);
-        Rect src =
-            new Rect(0, y, bitmap.getWidth(), Math.min(h, y + Math.round(Mushaf.WINDOW * h)));
-        float destHeight = 446f * src.height() / bitmap.getWidth();
+        int windowHeight = Math.round(Mushaf.WINDOW * h);
+        float scale = 446f / bitmap.getWidth();
+        float destHeight = windowHeight * scale;
+        Rect src = new Rect(0, Math.max(0, y), bitmap.getWidth(), Math.min(h, y + windowHeight));
+        float drawTop = 220 + (src.top - y) * scale;
         paint.setColor(Color.WHITE);
         paint.setColorFilter(green);
-        c.drawBitmap(bitmap, src, new RectF(12, 220, 458, 220 + destHeight), paint);
+        c.drawBitmap(
+            bitmap, src, new RectF(12, drawTop, 458, drawTop + src.height() * scale), paint);
         paint.setColorFilter(null);
         paint.setColor(0xff224b27);
         c.drawRect(467, 220, 469, 220 + destHeight, paint);
         paint.setColor(quiet);
-        float mark = offset * destHeight;
+        float mark = Math.max(0, Math.min(1 - Mushaf.WINDOW, offset)) * destHeight;
         c.drawRect(466, 220 + mark, 469, 220 + mark + destHeight * Mushaf.WINDOW, paint);
       }
       label(c, footer(), 18, 458, 19, quiet, Paint.Align.LEFT);

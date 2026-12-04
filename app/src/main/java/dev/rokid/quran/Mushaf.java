@@ -67,6 +67,28 @@ final class Mushaf {
     return Math.min(bottom[page], Math.max(top[page], offset));
   }
 
+  boolean turnsPageAfter(int position) {
+    Word word = words.get(position);
+    return word.page < 604 && position + 1 == pageFirst[word.page + 1];
+  }
+
+  float voiceOffset(int position) {
+    Word word = words.get(position);
+    int first = position, last = position;
+    while (first > pageFirst[word.page] && sameAyah(words.get(first - 1), word)) first--;
+    while (last + 1 < words.size()
+        && words.get(last + 1).page == word.page
+        && sameAyah(words.get(last + 1), word)) last++;
+    float start = words.get(first).y, end = words.get(last).y;
+    // Leave room for the ink above and below the outer line centers.
+    float center = end - start + 1f / 15 <= WINDOW ? (start + end) / 2 : word.y;
+    return center - WINDOW / 2;
+  }
+
+  private static boolean sameAyah(Word a, Word b) {
+    return a.surah == b.surah && a.ayah == b.ayah;
+  }
+
   int surahAt(int page, float offset) {
     int s = words.get(pageFirst[page]).surah;
     for (int k = pageFirst[page]; k < words.size(); k++) {
@@ -86,6 +108,12 @@ final class Mushaf {
       if (!s.isEmpty()) query.add(s);
     }
     int count = query.size();
+    // A separately recited final word is sufficient only after its immediate predecessor.
+    if (count == 1
+        && previous >= 0
+        && previous + 1 < words.size()
+        && turnsPageAfter(previous + 1)
+        && words.get(previous + 1).text.equals(query.get(0))) return previous + 1;
     if (count < 2) return -1;
     int length = Math.min(count, 12), first = count - length;
     HashSet<Integer> starts = new HashSet<>();

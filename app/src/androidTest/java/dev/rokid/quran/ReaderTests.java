@@ -33,4 +33,24 @@ public final class ReaderTests extends InstrumentationTestCase {
     assertEquals(282, corpus.words.get(longAyah).ayah());
     assertTrue(corpus.words.get(longAyah).y() > .5f);
   }
+
+  public void testVoiceCenterAndPrintedPageBoundaries() throws Exception {
+    Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
+    int last = book.pageFirst[4] - 1; // Al-Baqarah 2:16 occupies two lines on page 3.
+    int first = last - 10;
+    float middle = (book.words.get(first).y() + book.words.get(last).y()) / 2;
+    for (int i = first; i < last; i++) {
+      assertEquals(middle, book.voiceOffset(i) + Mushaf.WINDOW / 2, .0001f);
+      assertFalse(book.turnsPageAfter(i));
+    }
+    assertTrue(book.turnsPageAfter(last));
+    assertEquals(last - 1, book.locate("فما ربحت تجارتهم وما كانوا", -1));
+    assertEquals(last, book.locate("مهتدين", last - 1));
+    assertEquals(-1, book.locate("مهتدين", -1));
+    assertEquals(-1, book.locate("مهتدين", last - 2));
+    int longAyah = book.locate("ولا يضار كاتب ولا شهيد", -1);
+    assertEquals(
+        book.words.get(longAyah).y(), book.voiceOffset(longAyah) + Mushaf.WINDOW / 2, .0001f);
+    assertFalse(book.turnsPageAfter(book.words.size() - 1));
+  }
 }

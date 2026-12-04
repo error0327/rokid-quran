@@ -2,11 +2,16 @@ package dev.rokid.quran;
 
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
 import android.os.SystemClock;
 import android.test.InstrumentationTestCase;
 import android.view.View;
 import android.view.ViewGroup;
 import java.io.File;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.ShortBuffer;
@@ -49,11 +54,15 @@ public final class RecordedRecitation extends InstrumentationTestCase {
   }
 
   private void await(String expected, long timeout) {
+    await(expected, timeout, null);
+  }
+
+  private void await(String expected, long timeout, String alternate) {
     long until = SystemClock.elapsedRealtime() + timeout;
     String current;
     do {
       current = label();
-      if (current.contains(expected)) return;
+      if (current.contains(expected) || (alternate != null && current.contains(alternate))) return;
       SystemClock.sleep(50);
     } while (SystemClock.elapsedRealtime() < until);
     fail("Expected " + expected + ", saw " + current);
@@ -110,6 +119,59 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     await("page 604, Following  ·  112:1", 20000);
   }
 
+  public void testLastAyahRecordingTurnsPageWithoutNextAyah() throws Exception {
+    play(read(new File(activity.getFilesDir(), "page-end-002016.pcm")));
+    await("page 4, Continue  ·  2:17", 30000);
+    SystemClock.sleep(1600);
+    assertTrue(label(), label().contains("page 4, Continue  ·  2:17"));
+  }
+
+  public void testOpeningAyahIsCenteredAtPageEdge() throws Exception {
+    play(read(new File(activity.getFilesDir(), "qa-2-6-3.pcm")));
+    await("page 3, Following  ·  2:6", 20000);
+    SystemClock.sleep(400); // Let a same-page scroll settle before sampling the HUD.
+    Bitmap page;
+    try (InputStream in = activity.getAssets().open("pages/003.webp")) {
+      page = BitmapFactory.decodeStream(in);
+    }
+    Mushaf book = new Mushaf(activity.getAssets());
+    int first = book.pageFirst[3], last = first;
+    while (book.words.get(last + 1).ayah() == 6) last++;
+    float center = (book.words.get(first).y() + book.words.get(last).y()) / 2;
+    float top = center - Mushaf.WINDOW / 2;
+    assertTrue("This ayah needs padding above the printed page", top < 0);
+    Bitmap frame = Bitmap.createBitmap(480, 640, Bitmap.Config.ARGB_8888);
+    getInstrumentation()
+        .runOnMainSync(
+            () -> {
+              Canvas canvas = new Canvas(frame);
+              float scale = Math.min(hud.getWidth() / 480f, hud.getHeight() / 640f);
+              canvas.scale(1 / scale, 1 / scale);
+              canvas.translate(
+                  -(hud.getWidth() - 480 * scale) / 2, -(hud.getHeight() - 640 * scale) / 2);
+              hud.draw(canvas);
+            });
+    int height = activity.getSharedPreferences("reader", 0).getInt("height", 0);
+    int panelY = 220 + height * 17;
+    float pixelsPerSourcePixel = 446f / page.getWidth();
+    int startY = Math.round(top * page.getHeight());
+    int ink = 0, hits = 0;
+    for (int y = 0; y < 170; y += 2) {
+      int sourceY = startY + (int) ((y + .5f) / pixelsPerSourcePixel);
+      for (int x = 2; x < 444; x += 2) {
+        int actual = Color.green(frame.getPixel(12 + x, panelY + y));
+        if (sourceY < 0) {
+          assertEquals(0, actual);
+        } else if (Color.green(page.getPixel((int) ((x + .5f) / pixelsPerSourcePixel), sourceY))
+            > 180) {
+          ink++;
+          if (actual > 80) hits++;
+        }
+      }
+    }
+    assertTrue("Printed ink must align with the centered crop", ink > 100 && hits > ink * .85);
+  }
+
   public void testSharedRefrainAsksForMoreWordsAndHoldsPage() throws Exception {
     String page = label().split(", Tap for mic")[0];
     short[] samples = read(new File(activity.getFilesDir(), "shared-refrain.pcm"));
@@ -131,8 +193,18 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     for (File file : inputs) {
       String[] ref = file.getName().replace(".pcm", "").split("-");
       play(read(file));
-      if (ref.length > 4)
-        await("page " + ref[7] + ", Following  ·  " + ref[5] + ":" + ref[6], 45000);
+      if (ref.length > 4) {
+        Mushaf book = new Mushaf(activity.getAssets());
+        int startPage = Integer.parseInt(ref[7]);
+        String atTurn = null;
+        if (startPage < 604) {
+          int boundary = book.pageFirst[startPage + 1];
+          Mushaf.Word end = book.words.get(boundary - 1), next = book.words.get(boundary);
+          if (end.surah() == Integer.parseInt(ref[5]) && end.ayah() == Integer.parseInt(ref[6]))
+            atTurn = "page " + next.page() + ", Continue  ·  " + next.surah() + ":" + next.ayah();
+        }
+        await("page " + ref[7] + ", Following  ·  " + ref[5] + ":" + ref[6], 45000, atTurn);
+      }
       await("page " + ref[3] + ", Following  ·  " + ref[1] + ":" + ref[2], 45000);
       getInstrumentation().runOnMainSync(() -> hud.performClick());
       await("Tap for mic", 1500);

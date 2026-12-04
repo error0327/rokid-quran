@@ -21,6 +21,7 @@
     <string name="retry">"%1$s  ·  Tap to retry"</string>
     <string name="no_match">"No clear match · keep reciting"</string>
     <string name="following">"Following  ·  %1$d:%2$d"</string>
+    <string name="continue_from">"Continue  ·  %1$d:%2$d"</string>
     <string name="mic_permission">"Mic permission needed"</string>
     <string name="manual_hint">"Swipe to read  ·  Tap for mic"</string>
     <string name="scroll_hint">"Auto-scroll  ·  %1$s  ·  Tap to pause"</string>
