@@ -38,9 +38,8 @@ public final class ReaderTests extends InstrumentationTestCase {
     Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
     int last = book.pageFirst[4] - 1; // Al-Baqarah 2:16 occupies two lines on page 3.
     int first = last - 10;
-    float middle = (book.words.get(first).y() + book.words.get(last).y()) / 2;
     for (int i = first; i < last; i++) {
-      assertEquals(middle, book.voiceOffset(i) + Mushaf.WINDOW / 2, .0001f);
+      assertEquals(book.bottom[3], book.voiceOffset(i), .0001f);
       assertFalse(book.turnsPageAfter(i));
     }
     assertTrue(book.turnsPageAfter(last));
@@ -48,9 +47,15 @@ public final class ReaderTests extends InstrumentationTestCase {
     assertEquals(last, book.locate("مهتدين", last - 1));
     assertEquals(-1, book.locate("مهتدين", -1));
     assertEquals(-1, book.locate("مهتدين", last - 2));
-    int longAyah = book.locate("ولا يضار كاتب ولا شهيد", -1);
+    int longAyah = book.pageFirst[48] + 64; // A middle line of the page-long ayah 2:282.
     assertEquals(
         book.words.get(longAyah).y(), book.voiceOffset(longAyah) + Mushaf.WINDOW / 2, .0001f);
     assertFalse(book.turnsPageAfter(book.words.size() - 1));
+    for (int p = 1; p <= 604; p++) {
+      int end = p == 604 ? book.words.size() : book.pageFirst[p + 1];
+      assertEquals(
+          "Opening of page " + p, book.top[p], book.voiceOffset(book.pageFirst[p]), .0001f);
+      assertEquals("End of page " + p, book.bottom[p], book.voiceOffset(end - 1), .0001f);
+    }
   }
 }

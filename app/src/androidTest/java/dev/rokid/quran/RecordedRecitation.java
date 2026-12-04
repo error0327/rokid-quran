@@ -126,7 +126,7 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     assertTrue(label(), label().contains("page 4, Continue  ·  2:17"));
   }
 
-  public void testOpeningAyahIsCenteredAtPageEdge() throws Exception {
+  public void testOpeningAyahStaysAtTopOfPrintedPage() throws Exception {
     play(read(new File(activity.getFilesDir(), "qa-2-6-3.pcm")));
     await("page 3, Following  ·  2:6", 20000);
     SystemClock.sleep(400); // Let a same-page scroll settle before sampling the HUD.
@@ -135,11 +135,6 @@ public final class RecordedRecitation extends InstrumentationTestCase {
       page = BitmapFactory.decodeStream(in);
     }
     Mushaf book = new Mushaf(activity.getAssets());
-    int first = book.pageFirst[3], last = first;
-    while (book.words.get(last + 1).ayah() == 6) last++;
-    float center = (book.words.get(first).y() + book.words.get(last).y()) / 2;
-    float top = center - Mushaf.WINDOW / 2;
-    assertTrue("This ayah needs padding above the printed page", top < 0);
     Bitmap frame = Bitmap.createBitmap(480, 640, Bitmap.Config.ARGB_8888);
     getInstrumentation()
         .runOnMainSync(
@@ -154,22 +149,19 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     int height = activity.getSharedPreferences("reader", 0).getInt("height", 0);
     int panelY = 220 + height * 17;
     float pixelsPerSourcePixel = 446f / page.getWidth();
-    int startY = Math.round(top * page.getHeight());
+    int startY = Math.round(book.top[3] * page.getHeight());
     int ink = 0, hits = 0;
     for (int y = 0; y < 170; y += 2) {
       int sourceY = startY + (int) ((y + .5f) / pixelsPerSourcePixel);
       for (int x = 2; x < 444; x += 2) {
         int actual = Color.green(frame.getPixel(12 + x, panelY + y));
-        if (sourceY < 0) {
-          assertEquals(0, actual);
-        } else if (Color.green(page.getPixel((int) ((x + .5f) / pixelsPerSourcePixel), sourceY))
-            > 180) {
+        if (Color.green(page.getPixel((int) ((x + .5f) / pixelsPerSourcePixel), sourceY)) > 180) {
           ink++;
           if (actual > 80) hits++;
         }
       }
     }
-    assertTrue("Printed ink must align with the centered crop", ink > 100 && hits > ink * .85);
+    assertTrue("Printed ink must align with the top of page 3", ink > 100 && hits > ink * .85);
   }
 
   public void testSharedRefrainAsksForMoreWordsAndHoldsPage() throws Exception {

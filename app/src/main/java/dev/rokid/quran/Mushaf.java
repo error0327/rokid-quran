@@ -80,9 +80,14 @@ final class Mushaf {
         && words.get(last + 1).page == word.page
         && sameAyah(words.get(last + 1), word)) last++;
     float start = words.get(first).y, end = words.get(last).y;
-    // Leave room for the ink above and below the outer line centers.
-    float center = end - start + 1f / 15 <= WINDOW ? (start + end) / 2 : word.y;
-    return center - WINDOW / 2;
+    // Keep the opening and closing lines in their printed positions while they fit.
+    float lineHeight = 1f / 15;
+    if (first == pageFirst[word.page] && word.y + lineHeight / 2 <= top[word.page] + WINDOW)
+      return top[word.page];
+    if ((last + 1 == words.size() || words.get(last + 1).page != word.page)
+        && word.y - lineHeight / 2 >= bottom[word.page]) return bottom[word.page];
+    float center = end - start + lineHeight <= WINDOW ? (start + end) / 2 : word.y;
+    return clamp(word.page, center - WINDOW / 2);
   }
 
   private static boolean sameAyah(Word a, Word b) {
