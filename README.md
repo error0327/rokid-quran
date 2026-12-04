@@ -1,6 +1,6 @@
 # Quran
 
-Quran 0.1.11 is a standalone, offline Android reader for the Rokid glasses. It includes the 604-page Madinah Hafs mushaf, all 114 surahs, and a local Arabic recitation recognizer. The application requests microphone access and has no Internet permission.
+Quran 0.1.12 is a standalone, offline Android reader for the Rokid glasses. It includes the 604-page Madinah Hafs mushaf, all 114 surahs, and a local Arabic recitation recognizer. The reader shows the glasses battery level beside the surah name. The application requests microphone access and has no Internet permission.
 
 ## Reading on the glasses
 

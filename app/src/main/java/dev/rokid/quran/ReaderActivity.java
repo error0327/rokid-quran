@@ -2,7 +2,10 @@ package dev.rokid.quran;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -10,6 +13,7 @@ import android.graphics.*;
 import android.os.*;
 import android.view.*;
 import java.io.*;
+import java.text.NumberFormat;
 import java.util.Locale;
 
 public final class ReaderActivity extends Activity {
@@ -57,6 +61,28 @@ public final class ReaderActivity extends Activity {
   };
   private static final String[] LANGUAGES = {"العربية", "English"};
   private Context ui;
+  private int batteryPercent = -1;
+  private String batteryText = "";
+  private final BroadcastReceiver batteryReceiver =
+      new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+          int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+          int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 0);
+          int percent =
+              intent.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)
+                      && level >= 0
+                      && level <= scale
+                      && scale > 0
+                  ? Math.round(100f * level / scale)
+                  : -1;
+          if (percent != batteryPercent) {
+            batteryPercent = percent;
+            formatBattery();
+            refresh();
+          }
+        }
+      };
   private boolean arabic;
   private int choice;
   private boolean openHall;
@@ -134,6 +160,18 @@ public final class ReaderActivity extends Activity {
   }
 
   @Override
+  protected void onStart() {
+    super.onStart();
+    registerReceiver(batteryReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+  }
+
+  @Override
+  protected void onStop() {
+    unregisterReceiver(batteryReceiver);
+    super.onStop();
+  }
+
+  @Override
   public void onResume() {
     super.onResume();
     foreground = true;
@@ -161,6 +199,16 @@ public final class ReaderActivity extends Activity {
     Configuration config = new Configuration(getResources().getConfiguration());
     config.setLocale(arabic ? Locale.forLanguageTag("ar") : Locale.ENGLISH);
     ui = getApplicationContext().createConfigurationContext(config);
+    formatBattery();
+  }
+
+  private void formatBattery() {
+    batteryText =
+        batteryPercent < 0
+            ? ""
+            : NumberFormat.getPercentInstance(
+                    ui.getResources().getConfiguration().getLocales().get(0))
+                .format(batteryPercent / 100d);
   }
 
   private String surahName(int number) {
@@ -556,6 +604,8 @@ public final class ReaderActivity extends Activity {
                   ui.getString(
                       R.string.item_value, ui.getString(SETTINGS[setting]), choiceRow(choice));
             };
+    if (book != null && screen == Screen.READER && batteryPercent >= 0)
+      label = ui.getString(R.string.reader_battery, label, batteryText);
     hud.setContentDescription(label);
     hud.invalidate();
   }
@@ -619,6 +669,7 @@ public final class ReaderActivity extends Activity {
 
   private final class Hud extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint meter = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int bright = Color.rgb(138, 255, 137), quiet = Color.rgb(103, 208, 113);
     private final LightingColorFilter green = new LightingColorFilter(bright, 0);
     private float downX, downY;
@@ -750,6 +801,35 @@ public final class ReaderActivity extends Activity {
       c.restore();
     }
 
+    private void drawPageHeader(Canvas c, int surahNumber, int margin, int baseline, int size) {
+      String name = surahName(surahNumber);
+      meter.setColor(quiet);
+      meter.setTextSize(16);
+      // Reserve a fixed slot so a charge update never moves the Arabic surah name.
+      float meterWidth = 70;
+      float inset = arabic && batteryPercent >= 0 ? meterWidth + 9 : 0;
+      label(c, name, margin + inset, baseline, size, quiet, Paint.Align.LEFT);
+      if (batteryPercent >= 0) {
+        float x = arabic ? 480 - margin - meterWidth : margin + paint.measureText(name) + 9;
+        float top = baseline - 13;
+        meter.setStyle(Paint.Style.STROKE);
+        meter.setStrokeWidth(1.5f);
+        c.drawRoundRect(x, top, x + 19, top + 10, 2, 2, meter);
+        meter.setStyle(Paint.Style.FILL);
+        c.drawRect(x + 20, top + 3, x + 22, top + 7, meter);
+        c.drawRect(x + 2, top + 2, x + 2 + 15 * batteryPercent / 100f, top + 8, meter);
+        c.drawText(batteryText, x + 27, baseline - 1, meter);
+      }
+      label(
+          c,
+          ui.getString(R.string.page_number, page),
+          480 - margin,
+          baseline,
+          size,
+          quiet,
+          Paint.Align.RIGHT);
+    }
+
     private void drawPage(Canvas c) {
       if (mode == Mode.SILENT) tick(SystemClock.uptimeMillis());
       if (mode == Mode.OVERVIEW && bitmap != null) {
@@ -758,8 +838,7 @@ public final class ReaderActivity extends Activity {
         // Reserve vertical travel for the entire overview, including its header.
         c.translate(0, height * 10);
         float w = 280, h = w * bitmap.getHeight() / bitmap.getWidth();
-        label(c, surahName(book.surahAt(page, offset)), 20, 78, 20, quiet, Paint.Align.LEFT);
-        label(c, ui.getString(R.string.page_number, page), 460, 78, 20, quiet, Paint.Align.RIGHT);
+        drawPageHeader(c, book.surahAt(page, offset), 20, 78, 20);
         paint.setColor(Color.WHITE);
         paint.setColorFilter(green);
         c.drawBitmap(bitmap, null, new RectF(240 - w / 2, 98, 240 + w / 2, 98 + h), paint);
@@ -768,9 +847,7 @@ public final class ReaderActivity extends Activity {
         c.restore();
         return;
       }
-      int active = displayedSurah();
-      label(c, surahName(active), 18, 191, 21, quiet, Paint.Align.LEFT);
-      label(c, ui.getString(R.string.page_number, page), 462, 191, 21, quiet, Paint.Align.RIGHT);
+      drawPageHeader(c, displayedSurah(), 18, 191, 21);
       if (bitmap != null) {
         int h = bitmap.getHeight(), y = Math.round(offset * h);
         int windowHeight = Math.round(Mushaf.WINDOW * h);
