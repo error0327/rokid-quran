@@ -231,34 +231,19 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     return frame;
   }
 
-  public void testOnlyLatestMatchedWordGainsWeight() throws Exception {
+  public void testFollowingUsesThePlainPrintedPage() throws Exception {
     play(read(new File(activity.getFilesDir(), "qa-112-1-604.pcm")));
     await("page 604, Following  ·  112:1", 20000);
     SystemClock.sleep(2200); // Let the final phrase finish decoding.
     Bitmap following = hudFrame();
     getInstrumentation().runOnMainSync(() -> hud.performClick());
     Bitmap plain = hudFrame();
-    Mushaf book = new Mushaf(activity.getAssets());
     int height = activity.getSharedPreferences("reader", 0).getInt("height", 0);
     int top = 220 + height * 17;
-    // Independent bounds for أَحَدٌ (112:1:4) in the printed 345 × 550 viewBox.
-    float scale = 446f / 345;
-    int windowY = Math.round(book.top[604] * 893);
-    int y1 = top + (int) (80.31f * scale - windowY * 446f / 560) - 4;
-    int y2 = top + (int) (104.77f * scale - windowY * 446f / 560) + 4;
-    int left = 12 + (int) (242.12f * scale) - 4;
-    int right = 12 + (int) (267.48f * scale) + 4;
-    int gained = 0;
-    for (int y = top; y < top + 192; y++) {
-      for (int x = 12; x < 458; x++) {
-        int delta = Color.green(following.getPixel(x, y)) - Color.green(plain.getPixel(x, y));
-        if (delta == 0) continue;
-        assertTrue(
-            "Ink changed outside the matched word", x >= left && x <= right && y >= y1 && y <= y2);
-        if (delta > 40) gained++;
-      }
-    }
-    assertTrue("The heard word should have visibly heavier strokes", gained > 40);
+    Bitmap followedPage = Bitmap.createBitmap(following, 12, top, 446, 192);
+    Bitmap plainPage = Bitmap.createBitmap(plain, 12, top, 446, 192);
+    assertTrue(
+        "Recitation must preserve every pixel of the printed text", followedPage.sameAs(plainPage));
   }
 
   public void testSharedRefrainAsksForMoreWordsAndHoldsPage() throws Exception {

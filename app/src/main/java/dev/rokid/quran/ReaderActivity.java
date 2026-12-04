@@ -102,7 +102,6 @@ public final class ReaderActivity extends Activity {
       preferredSurah,
       generation;
   private volatile int lock = -1;
-  private WordInk.Glyph[] matchedInk = WordInk.NONE;
   private float offset;
   private String status;
   private Reciter reciter;
@@ -240,7 +239,6 @@ public final class ReaderActivity extends Activity {
       status = "";
     }
     lock = -1;
-    matchedInk = WordInk.NONE;
   }
 
   private void listen() {
@@ -282,10 +280,9 @@ public final class ReaderActivity extends Activity {
                 int position = book.locate(text, confirmed);
                 if (position >= 0 && position == confirmed) return true;
                 if (position >= 0) confirmed = position;
-                WordInk.Glyph[] ink = position >= 0 ? readWordInk(position) : WordInk.NONE;
                 main.post(
                     () -> {
-                      if (session == generation && foreground) followAt(position, ink);
+                      if (session == generation && foreground) followAt(position);
                     });
                 return position >= 0;
               }
@@ -304,16 +301,7 @@ public final class ReaderActivity extends Activity {
     reciter.start(source);
   }
 
-  private WordInk.Glyph[] readWordInk(int position) {
-    try {
-      return book.wordInk.read(position);
-    } catch (IOException e) {
-      android.util.Log.w("Quran", "Could not load the matched word highlight", e);
-      return WordInk.NONE;
-    }
-  }
-
-  private void followAt(int next, WordInk.Glyph[] ink) {
+  private void followAt(int next) {
     if (next < 0) {
       if (mode == Mode.LISTEN && lock < 0) {
         status = ui.getString(R.string.no_match);
@@ -327,24 +315,12 @@ public final class ReaderActivity extends Activity {
     int previousLock = lock;
     boolean turn = book.turnsPageAfter(next);
     Mushaf.Word visible = turn ? book.words.get(next + 1) : w;
-    matchedInk = ink;
     if (followScroll != null) followScroll.cancel();
     int previousPage = page;
     lock = next;
     page = visible.page();
     preferredSurah = visible.surah();
     float target = turn ? book.top[page] : book.voiceOffset(next);
-    loadPage();
-    if (!turn && bitmap != null) {
-      // Keep the actual ink visible even where a spoken token spans two printed words.
-      for (WordInk.Glyph glyph : matchedInk) {
-        float top = (float) glyph.y() / bitmap.getHeight();
-        float bottom = (float) (glyph.y() + glyph.ink().getHeight()) / bitmap.getHeight();
-        target = Math.min(top, Math.max(target, bottom - Mushaf.WINDOW));
-      }
-      target = Math.max(book.top[page], target);
-      if (page == 604) target = book.clamp(page, target);
-    }
     // Express the old viewport in the new page's coordinates before animating through the seam.
     if (previousPage + 1 == page) offset -= book.pageStride(previousPage);
     else if (previousPage - 1 == page) offset += book.pageStride(page);
@@ -930,15 +906,7 @@ public final class ReaderActivity extends Activity {
       c.scale(scale, scale);
       paint.setColor(Color.WHITE);
       paint.setColorFilter(green);
-      Rect bounds = new Rect(0, 0, image.getWidth(), h);
-      c.drawBitmap(image, null, bounds, paint);
-      if (mode == Mode.LISTEN && lock >= 0 && book.words.get(lock).page() == number) {
-        for (WordInk.Glyph glyph : matchedInk) {
-          Bitmap ink = glyph.ink();
-          bounds.set(glyph.x(), glyph.y(), glyph.x() + ink.getWidth(), glyph.y() + ink.getHeight());
-          c.drawBitmap(ink, null, bounds, paint);
-        }
-      }
+      c.drawBitmap(image, null, new Rect(0, 0, image.getWidth(), h), paint);
       paint.setColorFilter(null);
       c.restore();
     }

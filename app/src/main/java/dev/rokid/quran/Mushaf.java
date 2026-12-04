@@ -16,7 +16,6 @@ final class Mushaf {
   final float[] top = new float[605], bottom = new float[605];
   static final float WINDOW = .27f;
   static final float PAGE_GAP = .032f;
-  final WordInk wordInk;
 
   Mushaf(AssetManager assets) throws IOException {
     try (BufferedReader r = reader(assets, "chapters.tsv")) {
@@ -46,7 +45,6 @@ final class Mushaf {
         if (!key.isEmpty()) occurrences.computeIfAbsent(key, k -> new ArrayList<>()).add(i);
       }
     }
-    wordInk = new WordInk(assets, words.size());
   }
 
   private static BufferedReader reader(AssetManager a, String name) throws IOException {
