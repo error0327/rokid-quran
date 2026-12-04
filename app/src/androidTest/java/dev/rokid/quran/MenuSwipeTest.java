@@ -13,72 +13,150 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
   private ReaderActivity reader;
   private View hud;
 
-  public void testOneMovementPerSwipeAcrossMenus() throws Throwable {
+  @Override
+  protected void setUp() throws Exception {
+    super.setUp();
     Instrumentation test = getInstrumentation();
     Intent launch =
         new Intent(test.getTargetContext(), ReaderActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
     reader = (ReaderActivity) test.startActivitySync(launch);
-    try {
-      hud = ((ViewGroup) reader.findViewById(android.R.id.content)).getChildAt(0);
-      long deadline = SystemClock.uptimeMillis() + 10000;
-      while (SystemClock.uptimeMillis() < deadline) {
-        boolean[] ready = {false};
-        test.runOnMainSync(() -> ready[0] = label().contains("Tap for mic"));
-        if (ready[0]) break;
-        SystemClock.sleep(50);
-      }
-      runTestOnUiThread(
-          () -> {
-            long t = SystemClock.uptimeMillis();
-            // Two axes and a held-key repeat can describe one temple swipe.
-            key(t, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
-            key(t + 15, KeyEvent.KEYCODE_DPAD_DOWN, 0);
-            key(t + 35, KeyEvent.KEYCODE_DPAD_RIGHT, 1);
-            assertEquals("Menu, Find my recitation", label());
-            key(t + 300, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
-            key(t + 320, KeyEvent.KEYCODE_DPAD_DOWN, 0);
-            assertEquals("Menu, Surahs", label());
-            key(t + 340, KeyEvent.KEYCODE_ENTER, 0);
-            int first = surah();
-            touch(t + 345, t + 345, MotionEvent.ACTION_DOWN, 350);
-            touch(t + 345, t + 349, MotionEvent.ACTION_MOVE, 80);
-            touch(t + 345, t + 350, MotionEvent.ACTION_CANCEL, 80);
-            assertEquals(first, surah());
-            // Two complete, closely spaced finger contacts must each count.
-            swipe(t + 360, 45, true);
-            assertEquals(first % 114 + 1, surah());
-            swipe(t + 420, 45, true);
-            assertEquals((first + 1) % 114 + 1, surah());
-            // A trailing key from the second contact must not move again.
-            key(t + 475, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
-            assertEquals((first + 1) % 114 + 1, surah());
-            swipe(t + 700, 650, false);
-            assertEquals(first % 114 + 1, surah());
-            reader.onBackPressed();
-            swipe(t + 1400, 40, false);
-            assertEquals("Menu, Full printed page", label());
-            swipe(t + 1460, 40, false);
-            assertEquals("Menu, Settings", label());
-            key(t + 1510, KeyEvent.KEYCODE_ENTER, 0);
-            assertTrue(label(), label().startsWith("Move up,"));
-            swipe(t + 1600, 450, true);
-            assertTrue(label(), label().startsWith("Center display,"));
-            key(t + 2400, KeyEvent.KEYCODE_DPAD_LEFT, 0);
-            key(t + 2415, KeyEvent.KEYCODE_DPAD_UP, 0);
-            assertTrue(label(), label().startsWith("Move up,"));
-            reader.onBackPressed();
-            key(t + 2800, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
-            touch(t + 2900, t + 2900, MotionEvent.ACTION_DOWN, 230);
-            touch(t + 2900, t + 2920, MotionEvent.ACTION_UP, 230);
-            assertEquals("Menu, Surahs", label());
-            touch(t + 3020, t + 3020, MotionEvent.ACTION_DOWN, 230);
-            touch(t + 3020, t + 3040, MotionEvent.ACTION_UP, 230);
-            assertTrue("Double-tapping the main menu must exit the reader", reader.isFinishing());
-          });
-    } finally {
-      test.runOnMainSync(reader::finish);
+    hud = ((ViewGroup) reader.findViewById(android.R.id.content)).getChildAt(0);
+    long deadline = SystemClock.uptimeMillis() + 10000;
+    while (SystemClock.uptimeMillis() < deadline) {
+      boolean[] ready = {false};
+      test.runOnMainSync(() -> ready[0] = label().contains("Tap for mic"));
+      if (ready[0]) break;
+      SystemClock.sleep(50);
     }
+  }
+
+  @Override
+  protected void tearDown() throws Exception {
+    try {
+      if (reader != null) getInstrumentation().runOnMainSync(reader::finish);
+    } finally {
+      super.tearDown();
+    }
+  }
+
+  public void testOneMovementPerSwipeAcrossMenus() throws Throwable {
+    runTestOnUiThread(
+        () -> {
+          long t = SystemClock.uptimeMillis();
+          // Two axes and a held-key repeat can describe one temple swipe.
+          key(t, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+          key(t + 15, KeyEvent.KEYCODE_DPAD_DOWN, 0);
+          key(t + 35, KeyEvent.KEYCODE_DPAD_RIGHT, 1);
+          assertEquals("Menu, Find my recitation", label());
+          key(t + 300, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+          key(t + 320, KeyEvent.KEYCODE_DPAD_DOWN, 0);
+          assertEquals("Menu, Surahs", label());
+          key(t + 340, KeyEvent.KEYCODE_ENTER, 0);
+          int first = surah();
+          touch(t + 345, t + 345, MotionEvent.ACTION_DOWN, 350);
+          touch(t + 345, t + 349, MotionEvent.ACTION_MOVE, 80);
+          touch(t + 345, t + 350, MotionEvent.ACTION_CANCEL, 80);
+          assertEquals(first, surah());
+          // Two complete, closely spaced finger contacts must each count.
+          swipe(t + 360, 45, true);
+          assertEquals(first % 114 + 1, surah());
+          swipe(t + 420, 45, true);
+          assertEquals((first + 1) % 114 + 1, surah());
+          // A trailing key from the second contact must not move again.
+          key(t + 475, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+          assertEquals((first + 1) % 114 + 1, surah());
+          swipe(t + 700, 650, false);
+          assertEquals(first % 114 + 1, surah());
+          reader.onBackPressed();
+          swipe(t + 1400, 40, false);
+          assertEquals("Menu, Full printed page", label());
+          swipe(t + 1460, 40, false);
+          assertEquals("Menu, Settings", label());
+          key(t + 1510, KeyEvent.KEYCODE_ENTER, 0);
+          assertTrue(label(), label().startsWith("Move up,"));
+          swipe(t + 1600, 450, true);
+          assertTrue(label(), label().startsWith("Center display,"));
+          key(t + 2400, KeyEvent.KEYCODE_DPAD_LEFT, 0);
+          key(t + 2415, KeyEvent.KEYCODE_DPAD_UP, 0);
+          assertTrue(label(), label().startsWith("Move up,"));
+          reader.onBackPressed();
+          key(t + 2800, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+          touch(t + 2900, t + 2900, MotionEvent.ACTION_DOWN, 230);
+          touch(t + 2900, t + 2920, MotionEvent.ACTION_UP, 230);
+          assertEquals("Menu, Surahs", label());
+          touch(t + 3020, t + 3020, MotionEvent.ACTION_DOWN, 230);
+          touch(t + 3020, t + 3040, MotionEvent.ACTION_UP, 230);
+          assertTrue("Double-tapping the main menu must exit the reader", reader.isFinishing());
+        });
+  }
+
+  public void testSilentScrollGestures() throws Throwable {
+    runTestOnUiThread(
+        () -> {
+          reader.onBackPressed();
+          selectSilentScroll();
+          long t = SystemClock.uptimeMillis();
+          // Reach the minimum from any saved speed and check both end stops.
+          for (int i = 0; i < 4; i++) swipe(t + 60 * i, 40, false);
+          assertTrue(label(), label().contains("Auto-scroll  ·  Very slow"));
+          swipe(t + 250, 40, true);
+          key(t + 295, KeyEvent.KEYCODE_DPAD_DOWN, 0);
+          assertTrue(label(), label().contains("Auto-scroll  ·  Slow"));
+          swipe(t + 310, 40, true);
+          assertTrue(label(), label().contains("Auto-scroll  ·  Medium"));
+          swipe(t + 370, 40, true);
+          swipe(t + 430, 40, true);
+          assertTrue(label(), label().contains("Auto-scroll  ·  Fast"));
+        });
+
+    tapAndWait();
+    runTestOnUiThread(
+        () -> {
+          assertTrue(label(), label().contains("Paused  ·  Fast"));
+          swipe(SystemClock.uptimeMillis(), 40, false);
+          assertTrue(label(), label().contains("Paused  ·  Medium"));
+        });
+    tapAndWait();
+    runTestOnUiThread(
+        () -> {
+          assertTrue(label(), label().contains("Auto-scroll  ·  Medium"));
+          doubleTapToMenu();
+          selectSilentScroll();
+        });
+    tapAndWait();
+    runTestOnUiThread(
+        () -> {
+          assertTrue(label(), label().contains("Paused  ·  Medium"));
+          doubleTapToMenu();
+        });
+  }
+
+  private void selectSilentScroll() {
+    long t = SystemClock.uptimeMillis();
+    key(t, KeyEvent.KEYCODE_TAB, 0);
+    key(t + 5, KeyEvent.KEYCODE_TAB, 0);
+    assertEquals("Menu, Silent auto-scroll", label());
+    key(t + 10, KeyEvent.KEYCODE_ENTER, 0);
+  }
+
+  private void doubleTapToMenu() {
+    long t = SystemClock.uptimeMillis();
+    fingerTap(t);
+    assertTrue(label(), label().contains("Paused"));
+    fingerTap(t + 100);
+    assertEquals("Menu, Find my recitation", label());
+    assertFalse(reader.isFinishing());
+  }
+
+  private void tapAndWait() throws Throwable {
+    runTestOnUiThread(() -> fingerTap(SystemClock.uptimeMillis()));
+    SystemClock.sleep(android.view.ViewConfiguration.getDoubleTapTimeout() + 100);
+  }
+
+  private void fingerTap(long time) {
+    touch(time, time, MotionEvent.ACTION_DOWN, 230);
+    touch(time, time + 20, MotionEvent.ACTION_UP, 230);
   }
 
   private String label() {

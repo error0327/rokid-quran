@@ -27,6 +27,10 @@ public final class ReaderActivity extends Activity {
     OVERVIEW
   }
 
+  private enum PendingTap {
+    NONE, MENU_SELECTION, PAUSED_SCROLL, RESUME_SCROLL
+  }
+
   private static final String[] MENU = {
     "Find my recitation",
     "Surahs",
@@ -109,7 +113,7 @@ public final class ReaderActivity extends Activity {
 
   @Override
   public void onPause() {
-    hud.menuTapPending = false;
+    hud.pendingTap = PendingTap.NONE;
     lastSwipeDirection = 0;
     foreground = false;
     stopMic();
@@ -253,7 +257,7 @@ public final class ReaderActivity extends Activity {
   }
 
   private void openMenu() {
-    hud.menuTapPending = false;
+    hud.pendingTap = PendingTap.NONE;
     stopMic();
     mode = Mode.READY;
     screen = Screen.MENU;
@@ -273,7 +277,7 @@ public final class ReaderActivity extends Activity {
 
   private void tap() {
     if (book == null) return;
-    hud.menuTapPending = false;
+    hud.pendingTap = PendingTap.NONE;
     lastSwipeDirection = 0;
     switch (screen) {
       case READER -> {
@@ -339,12 +343,17 @@ public final class ReaderActivity extends Activity {
 
   private void move(int direction) {
     if (book == null) return;
-    hud.menuTapPending = false;
+    hud.pendingTap = PendingTap.NONE;
     switch (screen) {
       case SURAHS -> surah = 1 + Math.floorMod(surah - 1 + direction, 114);
       case SETTINGS -> setting = Math.floorMod(setting + direction, SETTINGS.length);
       case MENU -> menu = Math.floorMod(menu + direction, MENU.length);
       case READER -> {
+        if (mode == Mode.SILENT || mode == Mode.PAUSED) {
+          speed = Math.max(0, Math.min(SPEED.length - 1, speed + direction));
+          save();
+          break;
+        }
         if (mode == Mode.OVERVIEW) {
           page = Math.max(1, Math.min(604, page + direction));
           offset = book.top[page];
@@ -372,7 +381,7 @@ public final class ReaderActivity extends Activity {
   public void onBackPressed() {
     lastSwipeDirection = 0;
     if (screen == Screen.MENU) {
-      hud.menuTapPending = false;
+      hud.pendingTap = PendingTap.NONE;
       finishAndRemoveTask();
     } else if (screen == Screen.READER && book == null) super.onBackPressed();
     else openMenu();
@@ -416,8 +425,8 @@ public final class ReaderActivity extends Activity {
     if (!status.isEmpty()) return status;
     return switch (mode) {
       case MANUAL -> "Swipe to read  ·  Tap for mic";
-      case SILENT -> "Auto-scroll  ·  Tap to pause";
-      case PAUSED -> "Paused  ·  Tap to resume";
+      case SILENT -> "Auto-scroll  ·  " + SPEED[speed] + "  ·  Tap to pause";
+      case PAUSED -> "Paused  ·  " + SPEED[speed] + "  ·  Tap to resume";
       case OVERVIEW -> "Swipe pages  ·  Tap for mic";
       default -> "Tap for mic  ·  Swipe for menu";
     };
@@ -486,7 +495,8 @@ public final class ReaderActivity extends Activity {
     private final int bright = Color.rgb(138, 255, 137), quiet = Color.rgb(103, 208, 113);
     private final LightingColorFilter green = new LightingColorFilter(bright, 0);
     private float downX, downY;
-    private boolean fingerDown, longPressed, menuTapPending;
+    private boolean fingerDown, longPressed;
+    private PendingTap pendingTap = PendingTap.NONE;
 
     Hud() {
       super(ReaderActivity.this);
@@ -514,21 +524,29 @@ public final class ReaderActivity extends Activity {
               public boolean onSingleTapUp(android.view.MotionEvent e) {
                 float dx = e.getX() - downX, dy = e.getY() - downY;
                 if (Math.max(Math.abs(dx), Math.abs(dy)) < getWidth() * .055f) {
-                  if (screen == Screen.MENU) menuTapPending = true;
-                  else performClick();
+                  if (screen == Screen.MENU) {
+                    pendingTap = PendingTap.MENU_SELECTION;
+                  } else if (screen == Screen.READER && mode == Mode.PAUSED) {
+                    pendingTap = PendingTap.RESUME_SCROLL;
+                  } else if (screen == Screen.READER && mode == Mode.SILENT) {
+                    performClick();
+                    pendingTap = PendingTap.PAUSED_SCROLL;
+                  } else performClick();
                 }
                 return true;
               }
 
               @Override
               public boolean onSingleTapConfirmed(MotionEvent e) {
-                if (menuTapPending && screen == Screen.MENU) performClick();
+                if (pendingTap == PendingTap.MENU_SELECTION || pendingTap == PendingTap.RESUME_SCROLL)
+                  performClick();
+                pendingTap = PendingTap.NONE;
                 return true;
               }
 
               @Override
               public boolean onDoubleTap(MotionEvent e) {
-                if (menuTapPending && screen == Screen.MENU) onBackPressed();
+                if (pendingTap != PendingTap.NONE) onBackPressed();
                 return true;
               }
 
