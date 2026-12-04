@@ -58,19 +58,21 @@ public final class ReaderTests extends InstrumentationTestCase {
     assertTrue(corpus.words.get(longAyah).y() > .5f);
   }
 
-  public void testShortWindowTracksOnlyConfirmedNearbyWords() throws Exception {
+  public void testSharedOpeningStaysInTheConfirmedSurah() throws Exception {
     Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
-    int opening = book.pageFirst[4]; // Al-Baqarah 2:17
-    assertEquals(opening, book.locateNearby("مثلهم", opening - 1));
-    assertEquals(opening + 1, book.locateNearby("مثلهم كمثل", opening - 1));
-    assertEquals(opening + 2, book.locateNearby("مقطع كمثل الذي", opening));
-    assertEquals(-1, book.locateNearby("كلمات من موضع آخر كمثل الذي", opening));
-    assertEquals(-1, book.locateNearby("استوقد", opening));
-    assertEquals(-1, book.locateNearby("مثلهم", -1));
-    assertEquals(-1, book.locateNearby("قل هو الله أحد", opening));
-    assertEquals(-1, book.locateNearby("", opening));
-    int refrain = book.firstWord[114];
-    assertEquals(-1, book.locateNearby("الناس", refrain));
+    int falaq = book.firstWord[113], nas = book.firstWord[114];
+    String shared = "قل أعوذ برب", other = shared + " الناس";
+    assertEquals(-1, book.locate(shared, -1));
+    assertEquals(nas + 3, book.locate(other, -1));
+    assertEquals(falaq + 2, book.locate(shared, falaq));
+    assertEquals(-1, book.locate(other, falaq + 2));
+    // Even within 24 words of An-Nas, its opening cannot move the lock past unread ayahs.
+    assertEquals(-1, book.locate(other, falaq + 8));
+    assertEquals(falaq + 7, book.locate("من شر ما خلق", falaq + 3));
+    // A continuous recitation can cross the boundary in one recognition result.
+    assertEquals(nas + 2, book.locate("إذا حسد قل أعوذ برب", nas - 3));
+    assertEquals(nas + 3, book.locate(other, nas - 1));
+    assertEquals(-1, book.locate("قل هو الله أحد", nas + 3));
   }
 
   public void testVoiceCenterAndPrintedPageBoundaries() throws Exception {

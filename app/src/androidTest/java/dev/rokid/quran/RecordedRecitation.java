@@ -119,6 +119,27 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     await("page 604, Following  ·  112:1", 20000);
   }
 
+  public void testOnlyANewMicSessionCanFindADistantSurah() throws Exception {
+    short[] ikhlas = read(new File(activity.getFilesDir(), "qa-112-1-604.pcm"));
+    short[] baqarah = read(new File(activity.getFilesDir(), "qa-2-6-3.pcm"));
+    int resume = ikhlas.length + 16000 * 4;
+    short[] session = Arrays.copyOf(ikhlas, resume + baqarah.length);
+    System.arraycopy(baqarah, 0, session, resume, baqarah.length);
+    long start = SystemClock.elapsedRealtime();
+    play(session);
+    String locked = "page 604, Following  ·  112:1";
+    await(locked, 15000);
+    while (SystemClock.elapsedRealtime() - start < session.length / 16 + 3500) {
+      String location = label();
+      assertTrue(location, location.contains(locked));
+      SystemClock.sleep(100);
+    }
+    getInstrumentation().runOnMainSync(() -> hud.performClick());
+    await("Tap for mic", 1500);
+    play(baqarah);
+    await("page 3, Following  ·  2:6", 20000);
+  }
+
   public void testLastAyahRecordingTurnsPageWithoutNextAyah() throws Exception {
     play(read(new File(activity.getFilesDir(), "page-end-002016.pcm")));
     await("page 4, Continue  ·  2:17", 30000);

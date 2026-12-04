@@ -265,6 +265,9 @@ public final class ReaderActivity extends Activity {
             ui,
             openHall,
             new Reciter.Listener() {
+              // Owned by this listening session's serial recognition worker.
+              private int confirmed = -1;
+
               public void status(String s) {
                 main.post(
                     () -> {
@@ -275,11 +278,10 @@ public final class ReaderActivity extends Activity {
                     });
               }
 
-              public boolean heard(String text, boolean nearbyOnly) {
-                int previous = lock;
-                int position =
-                    nearbyOnly ? book.locateNearby(text, previous) : book.locate(text, previous);
-                if (position >= 0 && position == previous) return true;
+              public boolean heard(String text) {
+                int position = book.locate(text, confirmed);
+                if (position >= 0 && position == confirmed) return true;
+                if (position >= 0) confirmed = position;
                 WordInk.Glyph[] ink = position >= 0 ? readWordInk(position) : WordInk.NONE;
                 main.post(
                     () -> {

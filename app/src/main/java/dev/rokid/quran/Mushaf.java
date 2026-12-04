@@ -123,31 +123,7 @@ final class Mushaf {
     return query;
   }
 
-  // After a confirmed phrase, align the newest words in a short audio window.
-  // A clipped first word is common. Only the matching suffix can advance the highlight.
-  int locateNearby(String transcript, int previous) {
-    if (previous < 0 || previous >= words.size()) return -1;
-    List<String> query = queryWords(transcript);
-    if (query.isEmpty()) return -1;
-    int best = -1, longest = 0;
-    for (int end = previous; end < words.size() && end <= previous + 12; end++) {
-      int n = 0;
-      while (n < query.size()
-          && n <= end
-          && words.get(end - n).text.equals(query.get(query.size() - 1 - n))) n++;
-      if (n > longest) {
-        longest = n;
-        best = end;
-      } else if (n == longest) best = -1;
-    }
-    if (longest >= 2 && longest >= query.size() - 1) return best;
-    // One clear word can advance a single step, never skip intervening words.
-    if (query.size() == 1 && best == previous + 1 && query.get(0).length() >= 3) return best;
-    return -1;
-  }
-
-  // Score contiguous phrases ending near exact word anchors. Only speech with a
-  // distinctive lead may move the reader. Nearby repeats can use a previous lock.
+  // Search the whole book only for the first match in a microphone session.
   int locate(String transcript, int previous) {
     List<String> query = queryWords(transcript);
     int count = query.size();
@@ -160,19 +136,27 @@ final class Mushaf {
     if (count < 2) return -1;
     int length = Math.min(count, 12), first = count - length;
     HashSet<Integer> starts = new HashSet<>();
-    for (int j = 0; j < length; j++) {
-      List<Integer> hits = occurrences.get(query.get(first + j));
-      if (hits == null || hits.size() > 8000) continue;
-      for (int hit : hits) for (int drift = -1; drift <= 1; drift++) starts.add(hit - j + drift);
+    int limit = previous < 0 ? words.size() - 1 : Math.min(words.size() - 1, previous + 24);
+    if (previous >= 0) {
+      // Include the preceding words as acoustic context, but only advance along this passage.
+      for (int i = Math.max(0, previous - length - 1); i <= limit; i++) starts.add(i);
+    } else {
+      for (int j = 0; j < length; j++) {
+        List<Integer> hits = occurrences.get(query.get(first + j));
+        if (hits == null || hits.size() > 8000) continue;
+        for (int hit : hits) for (int drift = -1; drift <= 1; drift++) starts.add(hit - j + drift);
+      }
     }
     int best = 0, second = 0, bestEnd = -1;
     HashMap<Integer, Integer> byEnd = new HashMap<>();
     for (int start : starts) {
       if (start < 0 || start >= words.size()) continue;
       int wi = start, matched = 0, score = 0, last = -1, letters = 0;
+      int contiguous = 0, lastQuery = -1;
       for (int j = first; j < count && wi < words.size(); j++) {
         String q = query.get(j);
         if (!words.get(wi).text.equals(q)) {
+          contiguous = 0;
           if (wi + 1 < words.size() && words.get(wi + 1).text.equals(q)) {
             wi++;
             score--;
@@ -185,13 +169,24 @@ final class Mushaf {
             continue;
           }
         }
+        contiguous++;
+        lastQuery = j;
         letters += q.length();
         score += 4;
         matched++;
         last = wi++;
       }
       if (matched < 2 || letters < 7 || matched * 3 < length * 2 || last < 0) continue;
-      if (previous >= 0 && last >= previous - 5 && last <= previous + 24) score += 3;
+      if (previous >= 0) {
+        if (last < previous || last > limit || lastQuery != count - 1) continue;
+        // Skipping missed words requires more evidence than continuing the next words in order.
+        if (last - contiguous + 1 > previous + 1 && contiguous < 3) continue;
+        int surah = words.get(previous).surah;
+        if (words.get(last).surah != surah) {
+          // A continuous match must connect the confirmed word to the opening of the next surah.
+          if (words.get(last).surah != surah + 1 || last - contiguous + 1 > previous + 1) continue;
+        }
+      }
       byEnd.merge(last, score, Math::max);
     }
     for (Map.Entry<Integer, Integer> e : byEnd.entrySet()) {

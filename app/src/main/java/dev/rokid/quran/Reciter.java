@@ -23,7 +23,7 @@ final class Reciter {
   interface Listener {
     void status(String message);
 
-    boolean heard(String text, boolean nearbyOnly);
+    boolean heard(String text);
 
     void error(String message);
   }
@@ -34,7 +34,6 @@ final class Reciter {
 
   private static final ExecutorService worker = Executors.newSingleThreadExecutor();
   private static final int RATE = 16000;
-  private static final int FOLLOW_WINDOW = RATE * 5 / 2;
   private final short[] ring = new short[RATE * 6];
   private final Context app;
   private final Listener events;
@@ -96,16 +95,15 @@ final class Reciter {
       long readyAt = SystemClock.elapsedRealtime();
       String lastHint = "";
       long last = 0, lastVoice = 0;
-      boolean following = false, retryWithContext = false;
+      boolean following = false;
       while (!stopped) {
         short[] samples;
         synchronized (this) {
           while (!stopped
-              && (available < (following ? RATE : RATE * 2)
-                  || (!retryWithContext
-                      && (voiced <= lastVoice
-                          || (written - last < (following ? RATE / 2 : RATE * 3 / 2)
-                              && written - voiced < RATE / 2))))) {
+              && (available < RATE * 2
+                  || voiced <= lastVoice
+                  || (written - last < (following ? RATE / 2 : RATE * 3 / 2)
+                      && written - voiced < RATE / 2))) {
             if (voiced == 0 && SystemClock.elapsedRealtime() - readyAt >= 2200) {
               String hint = micStatus(hasSignal ? R.string.mic_quiet : R.string.mic_no_signal);
               if (!hint.equals(lastHint)) {
@@ -116,8 +114,7 @@ final class Reciter {
             wait(250);
           }
           if (stopped) break;
-          retryWithContext = false;
-          int length = following ? Math.min(available, FOLLOW_WINDOW) : available;
+          int length = available;
           samples = new short[length];
           int begin = (int) ((written - length) % ring.length);
           int n = Math.min(length, ring.length - begin);
@@ -129,14 +126,7 @@ final class Reciter {
         events.status(micStatus(R.string.mic_matching));
         liftQuietAudio(samples);
         String transcript = decode(local, samples);
-        if (!stopped) {
-          boolean matched = events.heard(transcript, following);
-          // On a short-window miss, retry with the full context even if the reciter just paused.
-          synchronized (this) {
-            retryWithContext = following && !matched && available > samples.length;
-          }
-          following = matched;
-        }
+        if (!stopped && events.heard(transcript)) following = true;
       }
     } catch (Exception | LinkageError e) {
       if (!stopped)
