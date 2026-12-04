@@ -76,6 +76,7 @@ public final class ReaderActivity extends Activity {
       preferredSurah,
       generation;
   private volatile int lock = -1;
+  private WordInk.Glyph[] matchedInk = WordInk.NONE;
   private float offset;
   private String status;
   private Reciter reciter;
@@ -191,6 +192,7 @@ public final class ReaderActivity extends Activity {
       status = "";
     }
     lock = -1;
+    matchedInk = WordInk.NONE;
   }
 
   private void listen() {
@@ -262,10 +264,28 @@ public final class ReaderActivity extends Activity {
     boolean turn = book.turnsPageAfter(next);
     Mushaf.Word visible = turn ? book.words.get(next + 1) : w;
     boolean change = visible.page() != page;
+    if (turn) matchedInk = WordInk.NONE;
+    else if (next != lock) {
+      try {
+        matchedInk = book.wordInk.read(next);
+      } catch (IOException e) {
+        matchedInk = WordInk.NONE;
+        android.util.Log.w("Quran", "Could not load the matched word highlight", e);
+      }
+    }
     lock = next;
     page = visible.page();
     preferredSurah = visible.surah();
     float target = turn ? book.top[page] : book.voiceOffset(next);
+    loadPage();
+    if (bitmap != null) {
+      // A speech token can cover two printed words. Keep their actual ink in view.
+      for (WordInk.Glyph glyph : matchedInk) {
+        float top = (float) glyph.y() / bitmap.getHeight();
+        float bottom = (float) (glyph.y() + glyph.ink().getHeight()) / bitmap.getHeight();
+        target = book.clamp(page, Math.min(top, Math.max(target, bottom - Mushaf.WINDOW)));
+      }
+    }
     if (followScroll != null) followScroll.cancel();
     if (change || turn) {
       offset = target;
@@ -501,7 +521,7 @@ public final class ReaderActivity extends Activity {
     };
   }
 
-  private void refresh() {
+  private void loadPage() {
     if (book != null && screen == Screen.READER && loadedPage != page) {
       String file = String.format(Locale.ROOT, "pages/%03d.webp", page);
       try (InputStream in = getAssets().open(file)) {
@@ -514,6 +534,10 @@ public final class ReaderActivity extends Activity {
         status = ui.getString(R.string.page_error);
       }
     }
+  }
+
+  private void refresh() {
+    loadPage();
     String label =
         book == null
             ? status
@@ -758,6 +782,22 @@ public final class ReaderActivity extends Activity {
         paint.setColorFilter(green);
         c.drawBitmap(
             bitmap, src, new RectF(12, drawTop, 458, drawTop + src.height() * scale), paint);
+        if (mode == Mode.LISTEN && matchedInk.length > 0) {
+          c.save();
+          c.clipRect(12, 220, 458, 220 + destHeight);
+          c.translate(12, 220 - y * scale);
+          c.scale(scale, scale);
+          for (WordInk.Glyph glyph : matchedInk) {
+            Bitmap ink = glyph.ink();
+            c.drawBitmap(
+                ink,
+                null,
+                new Rect(
+                    glyph.x(), glyph.y(), glyph.x() + ink.getWidth(), glyph.y() + ink.getHeight()),
+                paint);
+          }
+          c.restore();
+        }
         paint.setColorFilter(null);
         paint.setColor(0xff224b27);
         c.drawRect(467, 220, 469, 220 + destHeight, paint);
