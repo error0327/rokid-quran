@@ -2,6 +2,7 @@ package dev.rokid.quran;
 
 import android.content.Context;
 import android.media.*;
+import android.os.SystemClock;
 import java.io.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -38,6 +39,10 @@ final class Reciter {
   private final Listener events;
   private volatile boolean stopped;
   private long handle, written, voiced;
+  private long captured, lastVoiceFrame;
+  private int available;
+  private double noiseRms = -1;
+  private boolean hasSignal;
   private AudioRecord mic;
 
   Reciter(Context context, Listener events) {
@@ -60,10 +65,6 @@ final class Reciter {
     return f;
   }
 
-  void start() {
-    start(null);
-  }
-
   void start(Input source) {
     worker.execute(() -> run(source));
   }
@@ -81,21 +82,35 @@ final class Reciter {
       Input input = source == null ? openMicrophone() : source;
       capture = new Thread(() -> capture(input), "Quran microphone");
       capture.start();
-      events.status("Listening…");
+      events.status("Mic open · loading recognizer…");
       long local = load(model(app).getPath());
       if (local == 0) throw new IOException("Cannot load recitation model");
       synchronized (this) {
         handle = local;
       }
+      events.status("Mic ready · recite a few words");
+      long readyAt = SystemClock.elapsedRealtime();
+      String lastHint = "";
       long last = 0, lastVoice = 0;
       while (!stopped) {
         short[] samples;
         synchronized (this) {
           while (!stopped
-              && (written < RATE * 2 || written - last < RATE * 3 / 2 || voiced <= lastVoice))
+              && (available < RATE * 2
+                  || voiced <= lastVoice
+                  || (written - last < RATE * 3 / 2 && written - voiced < RATE / 2))) {
+            if (voiced == 0 && SystemClock.elapsedRealtime() - readyAt >= 2200) {
+              String hint =
+                  hasSignal ? "Mic quiet · recite a little louder" : "No mic signal · tap to stop";
+              if (!hint.equals(lastHint)) {
+                events.status(hint);
+                lastHint = hint;
+              }
+            }
             wait(250);
+          }
           if (stopped) break;
-          int length = (int) Math.min(ring.length, written);
+          int length = available;
           samples = new short[length];
           int begin = (int) ((written - length) % ring.length);
           int n = Math.min(length, ring.length - begin);
@@ -104,8 +119,10 @@ final class Reciter {
           last = written;
           lastVoice = voiced;
         }
+        events.status("Sound detected · finding ayah…");
+        liftQuietAudio(samples);
         String transcript = decode(local, samples);
-        if (!stopped && !transcript.trim().isEmpty()) events.heard(transcript);
+        if (!stopped) events.heard(transcript);
       }
     } catch (Exception | LinkageError e) {
       if (!stopped)
@@ -133,19 +150,46 @@ final class Reciter {
     int min =
         AudioRecord.getMinBufferSize(
             RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-    mic =
-        new AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            Math.max(min, RATE));
-    if (mic.getState() != AudioRecord.STATE_INITIALIZED)
-      throw new IOException("Microphone unavailable");
-    mic.startRecording();
-    if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING)
-      throw new IOException("Microphone unavailable");
+    try {
+      mic = startRecorder(MediaRecorder.AudioSource.MIC, Math.max(min, RATE));
+    } catch (IOException | IllegalArgumentException | IllegalStateException primary) {
+      mic = startRecorder(MediaRecorder.AudioSource.VOICE_RECOGNITION, Math.max(min, RATE));
+    }
     return block -> mic.read(block, 0, block.length);
+  }
+
+  private AudioRecord startRecorder(int source, int bufferSize) throws IOException {
+    AudioRecord recorder =
+        new AudioRecord(
+            source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize);
+    boolean started = false;
+    try {
+      if (recorder.getState() != AudioRecord.STATE_INITIALIZED)
+        throw new IOException("Microphone unavailable");
+      if (source == MediaRecorder.AudioSource.MIC) {
+        AudioManager audio = app.getSystemService(AudioManager.class);
+        for (AudioDeviceInfo device : audio.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+          if (device.getType() == AudioDeviceInfo.TYPE_BUILTIN_MIC) {
+            recorder.setPreferredDevice(device);
+            break;
+          }
+        }
+      }
+      recorder.startRecording();
+      started = recorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING;
+      if (!started) throw new IOException("Microphone unavailable");
+      return recorder;
+    } finally {
+      if (!started) recorder.release();
+    }
+  }
+
+  private static void liftQuietAudio(short[] samples) {
+    int peak = 0;
+    for (short s : samples) peak = Math.max(peak, Math.abs((int) s));
+    if (peak == 0 || peak >= 8192) return;
+    float gain = Math.min(64f, 8192f / peak);
+    for (int i = 0; i < samples.length; i++) samples[i] = (short) Math.round(samples[i] * gain);
   }
 
   private void capture(Input input) {
@@ -157,14 +201,31 @@ final class Reciter {
           if (!stopped) throw new IllegalStateException("Microphone disconnected");
           break;
         }
-        long energy = 0;
+        long energy = 0, sum = 0;
+        for (int i = 0; i < n; i++) {
+          sum += block[i];
+          energy += (long) block[i] * block[i];
+        }
+        double mean = sum / (double) n;
+        double rms = Math.sqrt(Math.max(0, energy / (double) n - mean * mean));
+        if (noiseRms < 0) noiseRms = rms;
+        boolean sound = rms > Math.max(8, noiseRms * 1.8);
+        noiseRms += (rms - noiseRms) * (rms < noiseRms ? .35 : .01);
         synchronized (this) {
+          captured += n;
+          if (rms > 1) hasSignal = true;
+          // Keep the end of a phrase available while the model starts or is busy.
+          // A fresh phrase after a pause should not inherit words from the last one.
+          if (sound && captured - lastVoiceFrame > RATE * 2L) available = 0;
+          if (!sound && available >= RATE * 2 && written - voiced >= RATE) continue;
           for (int i = 0; i < n; i++) {
-            short s = block[i];
-            ring[(int) (written++ % ring.length)] = s;
-            energy += (long) s * s;
+            ring[(int) (written++ % ring.length)] = block[i];
           }
-          if (energy > n * 55L * 55L) voiced = written;
+          available = Math.min(ring.length, available + n);
+          if (sound) {
+            voiced = written;
+            lastVoiceFrame = captured;
+          }
           notifyAll();
         }
       }

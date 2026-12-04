@@ -156,6 +156,10 @@ public final class ReaderActivity extends Activity {
       requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 12);
       return;
     }
+    startListening(null);
+  }
+
+  void startListening(Reciter.Input source) {
     stopMic();
     screen = Screen.READER;
     mode = Mode.LISTEN;
@@ -169,7 +173,7 @@ public final class ReaderActivity extends Activity {
               public void status(String s) {
                 main.post(
                     () -> {
-                      if (session == generation) {
+                      if (session == generation && lock < 0 && !s.equals(status)) {
                         status = s;
                         refresh();
                       }
@@ -177,7 +181,7 @@ public final class ReaderActivity extends Activity {
               }
 
               public void heard(String text) {
-                int position = matchTranscript(text);
+                int position = book.locate(text, lock);
                 main.post(
                     () -> {
                       if (session != generation || !foreground) return;
@@ -196,15 +200,17 @@ public final class ReaderActivity extends Activity {
                     });
               }
             });
-    reciter.start();
+    reciter.start(source);
   }
 
-  int matchTranscript(String text) {
-    return book.locate(text, lock);
-  }
-
-  void followAt(int next) {
-    if (next < 0) return;
+  private void followAt(int next) {
+    if (next < 0) {
+      if (mode == Mode.LISTEN && lock < 0) {
+        status = "No clear match · keep reciting";
+        refresh();
+      }
+      return;
+    }
     lock = next;
     Mushaf.Word w = book.words.get(next);
     preferredSurah = w.surah();

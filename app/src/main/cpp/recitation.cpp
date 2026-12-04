@@ -41,7 +41,14 @@ extern "C" JNIEXPORT jstring JNICALL Java_dev_rokid_quran_Reciter_decode(JNIEnv 
     p.abort_callback = [](void *user) { return static_cast<Engine *>(user)->stopped.load(); };
     p.abort_callback_user_data = engine;
     std::string result;
-    if (!engine->stopped && whisper_full(engine->model, p, input.data(), size) == 0) {
+    if (!engine->stopped) {
+        if (whisper_full(engine->model, p, input.data(), size) != 0) {
+            if (!engine->stopped) {
+                env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), "Recitation recognition failed");
+                return nullptr;
+            }
+            return env->NewStringUTF("");
+        }
         for (int i = 0; i < whisper_full_n_segments(engine->model); ++i) {
             if (whisper_full_get_segment_no_speech_prob(engine->model, i) < 0.7f)
                 result += whisper_full_get_segment_text(engine->model, i);
