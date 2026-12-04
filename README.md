@@ -1,6 +1,6 @@
 # Quran
 
-Quran 0.1.19 is a standalone, offline Android reader for the Rokid glasses. It includes the 604-page Madinah Hafs mushaf, all 114 surahs, and a local Arabic recitation recognizer. The reader shows the glasses battery level beside the surah name. The application requests microphone access and has no Internet permission.
+Quran 0.1.20 is a standalone, offline Android reader for the Rokid glasses. It includes the 604-page Madinah Hafs mushaf, all 114 surahs, and a local Arabic recitation recognizer. The reader shows the glasses battery level beside the surah name. The application requests microphone access and has no Internet permission.
 
 ## Reading on the glasses
 
@@ -29,6 +29,8 @@ Clone with `git clone --recurse-submodules`, or run `git submodule update --init
 - To regenerate the visual assets and index, install Pillow and resvg-py and run `python tools/prepare_pages.py ART_CHECKOUT LAYOUT_CHECKOUT IMLAEI_JSON` with the two pinned source checkouts above and the [Quran.com Imlaei verse export](https://api.quran.com/api/v4/quran/verses/imlaei?fields=text_imlaei_simple). The script verifies the export checksum before using it for speech-search spelling. The program checks uniqueness, ordering and coverage of all 6,236 ayahs. Packaged notices live under `app/src/main/assets/notices`.
 
 ## Emulator checks
+
+The [microphone playback report](docs/recitation-accuracy.md) covers listening to several reciters through Android's microphone input, word tracking and scrolling within a printed page. It includes instructions for repeating the checks with another recording.
 
 Build the app and test APKs with `gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest`. Install both APKs on a selected emulator. The `ReaderTests` instrumentation class checks page coverage, a mid-ayah match, and passages that must wait for more words. The separate `RecordedRecitation` class accepts 16 kHz mono signed little-endian PCM files in the debug app's private files directory. Name a file `qa-SURAH-AYAH-PAGE.pcm`. For a continuous page-turn test, use `qa-ENDSURAH-ENDAYAH-ENDPAGE-from-STARTSURAH-STARTAYAH-STARTPAGE.pcm`.
 

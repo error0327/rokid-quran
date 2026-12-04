@@ -98,13 +98,16 @@ final class Reciter {
       String lastHint = "";
       long last = 0, lastVoice = 0, flushedVoice = 0;
       boolean following = false;
+      int searches = 0;
       while (!stopped) {
         short[] samples;
+        // A fast opening ayah can finish between two global searches. Retry
+        // promptly at first, then use the normal cadence for ambiguous speech.
+        int interval = following ? RATE / 2 : (searches < 4 ? RATE * 3 / 4 : RATE * 3 / 2);
         synchronized (this) {
           while (!stopped
               && (available < RATE * 2
-                  || !((voiced > lastVoice
-                          && written - last >= (following ? RATE / 2 : RATE * 3 / 2))
+                  || !((voiced > lastVoice && written - last >= interval)
                       || (voiced > flushedVoice && written - voiced >= RATE / 2)))) {
             if (voiced == 0 && SystemClock.elapsedRealtime() - readyAt >= 2200) {
               String hint = micStatus(hasSignal ? R.string.mic_quiet : R.string.mic_no_signal);
@@ -129,6 +132,7 @@ final class Reciter {
         events.status(micStatus(R.string.mic_matching));
         liftQuietAudio(samples);
         String transcript = decode(local, samples);
+        searches++;
         if (!stopped && events.heard(transcript)) following = true;
       }
     } catch (Exception | LinkageError e) {

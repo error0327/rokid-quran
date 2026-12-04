@@ -64,11 +64,17 @@ public final class ReaderTests extends InstrumentationTestCase {
     Mushaf corpus = new Mushaf(app.getAssets());
     assertEquals(604, app.getAssets().list("pages").length);
     assertEquals(-1, corpus.locate("فبأي آلاء ربكما تكذبان", -1));
+    assertEquals(-1, corpus.locate("فبأي آلاء ربك", -1));
+    int distinctEnding = corpus.locate("فبأي آلاء ربك تتمارى", -1);
+    assertTrue(distinctEnding >= 0);
+    assertEquals(53, corpus.words.get(distinctEnding).surah());
     assertEquals(-1, corpus.locate("أولئك الذين اشتروا الضلالة بالهدى", -1));
     int hit = corpus.locate("قل هو الله أحد", -1);
     assertTrue(hit >= 0);
     assertEquals(112, corpus.words.get(hit).surah());
     assertEquals(604, corpus.words.get(hit).page());
+    assertEquals(hit, corpus.locate("وهو الله أحد", -1));
+    assertEquals(-1, corpus.locate("وبأي آلاء ربكما تكذبان", -1));
     int longAyah = corpus.locate("ولا يضار كاتب ولا شهيد", -1);
     assertTrue(longAyah >= 0);
     assertEquals(282, corpus.words.get(longAyah).ayah());
@@ -89,8 +95,16 @@ public final class ReaderTests extends InstrumentationTestCase {
     assertEquals(-1, book.locate("مهتدين", -1));
     assertEquals(-1, book.locate("مهتدين", last - 2));
     assertEquals(last + 3, book.locate("مثلهم كمثل الذي", last - 2));
+    assertEquals(last + 3, book.locate("مثلهم كمثل الذي استوق", last + 1));
+    assertEquals(
+        last + 11,
+        book.locate("فلما أضاءت ما حوله ذهب الله فلما أضاءت ما حوله ذهب الله فلما أ", last + 5));
     assertEquals(-1, book.locate("قل هو الله أحد", last - 2));
     int longAyah = book.pageFirst[48] + 64; // A middle line of the page-long ayah 2:282.
+    int fourthLine = book.pageFirst[48] + 27;
+    assertTrue(book.voiceOffset(fourthLine) > book.top[48]);
+    assertTrue(
+        book.words.get(book.pageFirst[48] + 34).y() < book.voiceOffset(fourthLine) + Mushaf.WINDOW);
     assertEquals(
         book.words.get(longAyah).y(), book.voiceOffset(longAyah) + Mushaf.WINDOW * .4f, .0001f);
     assertFalse(book.turnsPageAfter(book.words.size() - 1));
@@ -104,5 +118,27 @@ public final class ReaderTests extends InstrumentationTestCase {
             "Next page visible from page " + p,
             book.voiceOffset(end - 1) > book.bottom[p] + Mushaf.PAGE_GAP);
     }
+  }
+
+  public void testRepeatedPhrasesAcrossTheMushafHoldOnColdStart() throws Exception {
+    Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
+    int checked = 0;
+    for (int i = 0; i + 2 < book.words.size(); i += 43) {
+      Mushaf.Word a = book.words.get(i), b = book.words.get(i + 1), c = book.words.get(i + 2);
+      if (a.surah() != c.surah() || a.ayah() != c.ayah()) continue;
+      for (int other : book.occurrences.get(a.text())) {
+        if (other + 2 >= book.words.size()
+            || (book.words.get(other).surah() == a.surah()
+                && book.words.get(other).ayah() == a.ayah())) continue;
+        if (book.words.get(other + 1).text().equals(b.text())
+            && book.words.get(other + 2).text().equals(c.text())) {
+          String phrase = a.text() + " " + b.text() + " " + c.text();
+          assertEquals(phrase, -1, book.locate(phrase, -1));
+          checked++;
+          break;
+        }
+      }
+    }
+    assertTrue("Expected repeated phrases from throughout the printed book", checked >= 100);
   }
 }

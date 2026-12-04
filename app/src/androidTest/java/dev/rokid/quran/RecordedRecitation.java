@@ -147,6 +147,21 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     assertTrue(label(), label().contains("page 4, Continue  ·  2:17"));
   }
 
+  public void testMinshawiReachesLastWordAfterRepeatingPartOfAyah() throws Exception {
+    Mushaf book = new Mushaf(activity.getAssets());
+    int finalWord = book.pageFirst[4];
+    while (book.words.get(finalWord + 1).ayah() == 17) finalWord++;
+    java.lang.reflect.Field position = ReaderActivity.class.getDeclaredField("lock");
+    position.setAccessible(true);
+    play(read(new File(activity.getFilesDir(), "minshawi-002016-002017.pcm")));
+    await("page 4, Following  ·  2:17", 35000);
+    long deadline = SystemClock.elapsedRealtime() + 35000;
+    // The visible ayah label alone would also pass if tracking stalled halfway through.
+    while (position.getInt(activity) != finalWord && SystemClock.elapsedRealtime() < deadline)
+      SystemClock.sleep(100);
+    assertEquals("Expected the last word of 2:17", finalWord, position.getInt(activity));
+  }
+
   public void testMissedPageEndingShowsNextLinesAndRecovers() throws Exception {
     short[] end = read(new File(activity.getFilesDir(), "page-end-002016.pcm"));
     short[] joined = read(new File(activity.getFilesDir(), "qa-2-17-4-from-2-16-3.pcm"));
