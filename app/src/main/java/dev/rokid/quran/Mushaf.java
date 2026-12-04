@@ -68,9 +68,14 @@ final class Mushaf {
     return Math.min(bottom[page], Math.max(top[page], offset));
   }
 
+  // The next page's opening, or the last readable window at the end of the book.
+  float scrollLimit(int page) {
+    return page == 604 ? bottom[page] : bottom[page] + WINDOW + PAGE_GAP;
+  }
+
   // Distance between the two bitmap origins after trimming empty margins.
   float pageStride(int page) {
-    return bottom[page] + WINDOW + PAGE_GAP - top[page + 1];
+    return scrollLimit(page) - top[page + 1];
   }
 
   boolean turnsPageAfter(int position) {

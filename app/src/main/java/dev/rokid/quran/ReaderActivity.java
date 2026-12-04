@@ -107,7 +107,7 @@ public final class ReaderActivity extends Activity {
   private Reciter reciter;
   private android.animation.ValueAnimator followScroll;
   private boolean foreground, permissionIntent;
-  private long lastFrame, endSince;
+  private long lastFrame;
   private Bitmap bitmap;
   private final android.util.LruCache<Integer, Bitmap> pageImages = new android.util.LruCache<>(3);
   // Rokid can report one temple swipe as a burst of horizontal and vertical D-pad keys.
@@ -142,7 +142,7 @@ public final class ReaderActivity extends Activity {
                     () -> {
                       if (isDestroyed()) return;
                       book = loaded;
-                      offset = book.clamp(page, offset);
+                      offset = Math.max(book.top[page], Math.min(offset, book.scrollLimit(page)));
                       status = "";
                       refresh();
                     });
@@ -373,7 +373,6 @@ public final class ReaderActivity extends Activity {
     screen = Screen.READER;
     mode = Mode.SILENT;
     lastFrame = SystemClock.uptimeMillis();
-    endSince = 0;
     refresh();
   }
 
@@ -641,22 +640,21 @@ public final class ReaderActivity extends Activity {
     if (mode != Mode.SILENT || !foreground) return;
     float dt = Math.min(now - lastFrame, 250) / 1000f;
     lastFrame = now;
-    if (offset < book.bottom[page]) {
-      offset = book.clamp(page, offset + dt / (15 * SECONDS[speed]));
-      endSince = 0;
-    } else if (endSince == 0) endSince = now;
-    else if (now - endSince >= 1000L * SECONDS[speed]) {
+    offset += dt / (15 * SECONDS[speed]);
+    float limit = book.scrollLimit(page);
+    if (offset >= limit) {
       if (page < 604) {
+        // The top of the next page has reached the top of the reading window.
         page++;
-        offset = book.top[page];
-        endSince = 0;
+        offset = book.top[page] + (offset - limit);
       } else {
+        offset = limit;
         mode = Mode.PAUSED;
       }
       save();
       refresh();
     }
-    hud.postInvalidateDelayed(40);
+    if (mode == Mode.SILENT) hud.postInvalidateDelayed(40);
   }
 
   private final class Hud extends View {
@@ -852,7 +850,7 @@ public final class ReaderActivity extends Activity {
         }
         float end = book.bottom[firstPage] + Mushaf.WINDOW;
         float seam = end - start;
-        boolean overlap = mode == Mode.LISTEN && firstPage < 604 && seam < Mushaf.WINDOW;
+        boolean overlap = firstPage < 604 && start > book.bottom[firstPage];
         if (overlap) {
           // Decorated openings need extra room for the first line below the surah heading.
           float heading =
