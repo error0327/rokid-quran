@@ -58,6 +58,21 @@ public final class ReaderTests extends InstrumentationTestCase {
     assertTrue(corpus.words.get(longAyah).y() > .5f);
   }
 
+  public void testShortWindowTracksOnlyConfirmedNearbyWords() throws Exception {
+    Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
+    int opening = book.pageFirst[4]; // Al-Baqarah 2:17
+    assertEquals(opening, book.locateNearby("مثلهم", opening - 1));
+    assertEquals(opening + 1, book.locateNearby("مثلهم كمثل", opening - 1));
+    assertEquals(opening + 2, book.locateNearby("مقطع كمثل الذي", opening));
+    assertEquals(-1, book.locateNearby("كلمات من موضع آخر كمثل الذي", opening));
+    assertEquals(-1, book.locateNearby("استوقد", opening));
+    assertEquals(-1, book.locateNearby("مثلهم", -1));
+    assertEquals(-1, book.locateNearby("قل هو الله أحد", opening));
+    assertEquals(-1, book.locateNearby("", opening));
+    int refrain = book.firstWord[114];
+    assertEquals(-1, book.locateNearby("الناس", refrain));
+  }
+
   public void testVoiceCenterAndPrintedPageBoundaries() throws Exception {
     Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
     int last = book.pageFirst[4] - 1; // Al-Baqarah 2:16 occupies two lines on page 3.

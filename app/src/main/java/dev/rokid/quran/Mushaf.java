@@ -114,14 +114,42 @@ final class Mushaf {
     return s;
   }
 
-  // Score contiguous phrases ending near exact word anchors. Only speech with a
-  // distinctive lead may move the reader. Nearby repeats can use a previous lock.
-  int locate(String transcript, int previous) {
+  private static List<String> queryWords(String transcript) {
     List<String> query = new ArrayList<>();
     for (String raw : transcript.split("\\s+")) {
       String s = normalize(raw);
       if (!s.isEmpty()) query.add(s);
     }
+    return query;
+  }
+
+  // After a confirmed phrase, align the newest words in a short audio window.
+  // A clipped first word is common. Only the matching suffix can advance the highlight.
+  int locateNearby(String transcript, int previous) {
+    if (previous < 0 || previous >= words.size()) return -1;
+    List<String> query = queryWords(transcript);
+    if (query.isEmpty()) return -1;
+    int best = -1, longest = 0;
+    for (int end = previous; end < words.size() && end <= previous + 12; end++) {
+      int n = 0;
+      while (n < query.size()
+          && n <= end
+          && words.get(end - n).text.equals(query.get(query.size() - 1 - n))) n++;
+      if (n > longest) {
+        longest = n;
+        best = end;
+      } else if (n == longest) best = -1;
+    }
+    if (longest >= 2 && longest >= query.size() - 1) return best;
+    // One clear word can advance a single step, never skip intervening words.
+    if (query.size() == 1 && best == previous + 1 && query.get(0).length() >= 3) return best;
+    return -1;
+  }
+
+  // Score contiguous phrases ending near exact word anchors. Only speech with a
+  // distinctive lead may move the reader. Nearby repeats can use a previous lock.
+  int locate(String transcript, int previous) {
+    List<String> query = queryWords(transcript);
     int count = query.size();
     // A separately recited final word is sufficient only after its immediate predecessor.
     if (count == 1

@@ -275,13 +275,17 @@ public final class ReaderActivity extends Activity {
                     });
               }
 
-              public void heard(String text) {
-                int position = book.locate(text, lock);
+              public boolean heard(String text, boolean nearbyOnly) {
+                int previous = lock;
+                int position =
+                    nearbyOnly ? book.locateNearby(text, previous) : book.locate(text, previous);
+                if (position >= 0 && position == previous) return true;
+                WordInk.Glyph[] ink = position >= 0 ? readWordInk(position) : WordInk.NONE;
                 main.post(
                     () -> {
-                      if (session != generation || !foreground) return;
-                      followAt(position);
+                      if (session == generation && foreground) followAt(position, ink);
                     });
+                return position >= 0;
               }
 
               public void error(String s) {
@@ -298,7 +302,16 @@ public final class ReaderActivity extends Activity {
     reciter.start(source);
   }
 
-  private void followAt(int next) {
+  private WordInk.Glyph[] readWordInk(int position) {
+    try {
+      return book.wordInk.read(position);
+    } catch (IOException e) {
+      android.util.Log.w("Quran", "Could not load the matched word highlight", e);
+      return WordInk.NONE;
+    }
+  }
+
+  private void followAt(int next, WordInk.Glyph[] ink) {
     if (next < 0) {
       if (mode == Mode.LISTEN && lock < 0) {
         status = ui.getString(R.string.no_match);
@@ -312,14 +325,7 @@ public final class ReaderActivity extends Activity {
     int previousLock = lock;
     boolean turn = book.turnsPageAfter(next);
     Mushaf.Word visible = turn ? book.words.get(next + 1) : w;
-    if (next != lock) {
-      try {
-        matchedInk = book.wordInk.read(next);
-      } catch (IOException e) {
-        matchedInk = WordInk.NONE;
-        android.util.Log.w("Quran", "Could not load the matched word highlight", e);
-      }
-    }
+    matchedInk = ink;
     if (followScroll != null) followScroll.cancel();
     int previousPage = page;
     lock = next;

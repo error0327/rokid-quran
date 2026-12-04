@@ -36,7 +36,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_dev_rokid_quran_Reciter_decode(JNIEnv 
     p.print_progress = p.print_realtime = p.print_timestamps = false;
     p.n_threads = std::min(4u, std::max(1u, std::thread::hardware_concurrency()));
     p.temperature_inc = 0;
-    p.max_tokens = 56;
+    p.greedy.best_of = 1;
+    // Bound time spent generating repetitions on clipped or unclear audio.
+    p.max_tokens = std::min(56, 8 + size * 7 / WHISPER_SAMPLE_RATE);
     p.audio_ctx = std::min(1500, size / 320 + 64);
     p.abort_callback = [](void *user) { return static_cast<Engine *>(user)->stopped.load(); };
     p.abort_callback_user_data = engine;
