@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
-    <application android:label="Rokid Quran" android:icon="@drawable/ic_quran" android:roundIcon="@drawable/ic_quran" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+    <application android:label="Quran" android:icon="@drawable/ic_quran" android:roundIcon="@drawable/ic_quran" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <activity android:name=".ReaderActivity" android:exported="true" android:screenOrientation="portrait">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>

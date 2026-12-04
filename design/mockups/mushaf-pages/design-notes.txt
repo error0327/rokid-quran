@@ -1,4 +1,4 @@
-Rokid Quran reader concept — printed page layout
+Quran reader concept — printed page layout
 The page is the reading unit. Preserve the chosen edition's pagination, line breaks, diacritics, and inline ayah numbers. Voice-follow, manual reading, and silent auto-scroll move a window over the same page. Hold on a pause. On completing the page, start at the top of the next printed page.
 These examples use Al-Baqarah, pages 3 and 4 of the 604-page Madinah Hafs edition. Four of the fifteen lines are visible in the reading window. The room, scale, color, and speed are illustrative.
 Page artwork: King Fahd Glorious Quran Printing Complex, via the Quran.ws vector archive. Pages were rasterized, tinted for the monochrome HUD, and cropped for the moving view.

@@ -1,6 +1,6 @@
-# Rokid Quran
+# Quran
 
-Rokid Quran 0.1.7 is a standalone, offline Android reader for the Rokid glasses. It includes the 604-page Madinah Hafs mushaf, all 114 surahs, and a local Arabic recitation recognizer. The application requests microphone access and has no Internet permission.
+Quran 0.1.8 is a standalone, offline Android reader for the Rokid glasses. It includes the 604-page Madinah Hafs mushaf, all 114 surahs, and a local Arabic recitation recognizer. The application requests microphone access and has no Internet permission.
 
 ## Reading on the glasses
 
@@ -15,7 +15,7 @@ Rokid Quran 0.1.7 is a standalone, offline Android reader for the Rokid glasses.
 
 ## Build
 
-Clone with `git clone --recurse-submodules`, or run `git submodule update --init --recursive` in an existing clone. Use JDK 17, Android SDK 35, NDK 28.2.13676358 and CMake 3.22.1. Run `gradlew.bat :app:assembleDebug` on Windows. The installable output is `app/build/outputs/apk/debug/Rokid Quran.apk` with 32-bit ARM, 64-bit ARM, and x86-64 libraries. All content and model assets are committed.
+Clone with `git clone --recurse-submodules`, or run `git submodule update --init --recursive` in an existing clone. Use JDK 17, Android SDK 35, NDK 28.2.13676358 and CMake 3.22.1. Run `gradlew.bat :app:assembleDebug` on Windows. The installable output is `app/build/outputs/apk/debug/Quran.apk` with 32-bit ARM, 64-bit ARM, and x86-64 libraries. All content and model assets are committed.
 
 ## Sources
 
