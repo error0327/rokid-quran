@@ -1,4 +1,5 @@
 <resources>
+    <string name="reader_battery">%1$s · البطارية %2$s</string>
     <string name="surahs">"فهرس السور"</string>
     <string name="silent_scroll">"التمرير التلقائي الصامت"</string>
     <string name="open_quran">"فتح المصحف"</string>

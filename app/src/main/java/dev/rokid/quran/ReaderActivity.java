@@ -2,7 +2,10 @@ package dev.rokid.quran;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -10,6 +13,7 @@ import android.graphics.*;
 import android.os.*;
 import android.view.*;
 import java.io.*;
+import java.text.NumberFormat;
 import java.util.Locale;
 
 public final class ReaderActivity extends Activity {
@@ -57,6 +61,28 @@ public final class ReaderActivity extends Activity {
   };
   private static final String[] LANGUAGES = {"العربية", "English"};
   private Context ui;
+  private int batteryPercent = -1;
+  private String batteryText = "";
+  private final BroadcastReceiver batteryReceiver =
+      new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+          int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+          int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 0);
+          int percent =
+              intent.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)
+                      && level >= 0
+                      && level <= scale
+                      && scale > 0
+                  ? Math.round(100f * level / scale)
+                  : -1;
+          if (percent != batteryPercent) {
+            batteryPercent = percent;
+            formatBattery();
+            refresh();
+          }
+        }
+      };
   private boolean arabic;
   private int choice;
   private boolean openHall;
@@ -81,9 +107,9 @@ public final class ReaderActivity extends Activity {
   private Reciter reciter;
   private android.animation.ValueAnimator followScroll;
   private boolean foreground, permissionIntent;
-  private long lastFrame, endSince;
+  private long lastFrame;
   private Bitmap bitmap;
-  private int loadedPage;
+  private final android.util.LruCache<Integer, Bitmap> pageImages = new android.util.LruCache<>(3);
   // Rokid can report one temple swipe as a burst of horizontal and vertical D-pad keys.
   private static final long SWIPE_REPORT_GAP_MS = 200;
   private int lastSwipeDirection;
@@ -116,7 +142,7 @@ public final class ReaderActivity extends Activity {
                     () -> {
                       if (isDestroyed()) return;
                       book = loaded;
-                      offset = book.clamp(page, offset);
+                      offset = Math.max(book.top[page], Math.min(offset, book.scrollLimit(page)));
                       status = "";
                       refresh();
                     });
@@ -130,6 +156,18 @@ public final class ReaderActivity extends Activity {
             },
             "Load mushaf index")
         .start();
+  }
+
+  @Override
+  protected void onStart() {
+    super.onStart();
+    registerReceiver(batteryReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+  }
+
+  @Override
+  protected void onStop() {
+    unregisterReceiver(batteryReceiver);
+    super.onStop();
   }
 
   @Override
@@ -160,6 +198,16 @@ public final class ReaderActivity extends Activity {
     Configuration config = new Configuration(getResources().getConfiguration());
     config.setLocale(arabic ? Locale.forLanguageTag("ar") : Locale.ENGLISH);
     ui = getApplicationContext().createConfigurationContext(config);
+    formatBattery();
+  }
+
+  private void formatBattery() {
+    batteryText =
+        batteryPercent < 0
+            ? ""
+            : NumberFormat.getPercentInstance(
+                    ui.getResources().getConfiguration().getLocales().get(0))
+                .format(batteryPercent / 100d);
   }
 
   private String surahName(int number) {
@@ -259,15 +307,19 @@ public final class ReaderActivity extends Activity {
     Mushaf.Word w = book.words.get(next);
     // Overlapping recognition windows can report the last phrase again after a turn.
     if (w.page() == page - 1 && next <= lock && next >= lock - 12) return;
+    int previousLock = lock;
     boolean turn = book.turnsPageAfter(next);
     Mushaf.Word visible = turn ? book.words.get(next + 1) : w;
-    boolean change = visible.page() != page;
+    if (followScroll != null) followScroll.cancel();
+    int previousPage = page;
     lock = next;
     page = visible.page();
     preferredSurah = visible.surah();
     float target = turn ? book.top[page] : book.voiceOffset(next);
-    if (followScroll != null) followScroll.cancel();
-    if (change || turn) {
+    // Express the old viewport in the new page's coordinates before animating through the seam.
+    if (previousPage + 1 == page) offset -= book.pageStride(previousPage);
+    else if (previousPage - 1 == page) offset += book.pageStride(page);
+    if (previousLock < 0 || Math.abs(previousPage - page) > 1 || Math.abs(offset - target) > .65f) {
       offset = target;
     } else if (Math.abs(offset - target) > .0001f) {
       followScroll = android.animation.ValueAnimator.ofFloat(offset, target);
@@ -316,7 +368,6 @@ public final class ReaderActivity extends Activity {
     screen = Screen.READER;
     mode = Mode.SILENT;
     lastFrame = SystemClock.uptimeMillis();
-    endSince = 0;
     refresh();
   }
 
@@ -501,19 +552,26 @@ public final class ReaderActivity extends Activity {
     };
   }
 
-  private void refresh() {
-    if (book != null && screen == Screen.READER && loadedPage != page) {
-      String file = String.format(Locale.ROOT, "pages/%03d.webp", page);
-      try (InputStream in = getAssets().open(file)) {
-        Bitmap next = BitmapFactory.decodeStream(in);
-        if (next == null) throw new IOException(file);
-        bitmap = next;
-        loadedPage = page;
-      } catch (IOException e) {
-        bitmap = null;
-        status = ui.getString(R.string.page_error);
-      }
+  private Bitmap pageImage(int number) {
+    Bitmap image = pageImages.get(number);
+    if (image != null) return image;
+    String file = String.format(Locale.ROOT, "pages/%03d.webp", number);
+    try (InputStream in = getAssets().open(file)) {
+      image = BitmapFactory.decodeStream(in);
+      if (image == null) throw new IOException(file);
+      pageImages.put(number, image);
+    } catch (IOException e) {
+      status = ui.getString(R.string.page_error);
     }
+    return image;
+  }
+
+  private void loadPage() {
+    if (book != null && screen == Screen.READER) bitmap = pageImage(page);
+  }
+
+  private void refresh() {
+    loadPage();
     String label =
         book == null
             ? status
@@ -532,6 +590,8 @@ public final class ReaderActivity extends Activity {
                   ui.getString(
                       R.string.item_value, ui.getString(SETTINGS[setting]), choiceRow(choice));
             };
+    if (book != null && screen == Screen.READER && batteryPercent >= 0)
+      label = ui.getString(R.string.reader_battery, label, batteryText);
     hud.setContentDescription(label);
     hud.invalidate();
   }
@@ -575,26 +635,26 @@ public final class ReaderActivity extends Activity {
     if (mode != Mode.SILENT || !foreground) return;
     float dt = Math.min(now - lastFrame, 250) / 1000f;
     lastFrame = now;
-    if (offset < book.bottom[page]) {
-      offset = book.clamp(page, offset + dt / (15 * SECONDS[speed]));
-      endSince = 0;
-    } else if (endSince == 0) endSince = now;
-    else if (now - endSince >= 1000L * SECONDS[speed]) {
+    offset += dt / (15 * SECONDS[speed]);
+    float limit = book.scrollLimit(page);
+    if (offset >= limit) {
       if (page < 604) {
+        // The top of the next page has reached the top of the reading window.
         page++;
-        offset = book.top[page];
-        endSince = 0;
+        offset = book.top[page] + (offset - limit);
       } else {
+        offset = limit;
         mode = Mode.PAUSED;
       }
       save();
       refresh();
     }
-    hud.postInvalidateDelayed(40);
+    if (mode == Mode.SILENT) hud.postInvalidateDelayed(40);
   }
 
   private final class Hud extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint meter = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int bright = Color.rgb(138, 255, 137), quiet = Color.rgb(103, 208, 113);
     private final LightingColorFilter green = new LightingColorFilter(bright, 0);
     private float downX, downY;
@@ -726,6 +786,35 @@ public final class ReaderActivity extends Activity {
       c.restore();
     }
 
+    private void drawPageHeader(Canvas c, int surahNumber, int margin, int baseline, int size) {
+      String name = surahName(surahNumber);
+      meter.setColor(quiet);
+      meter.setTextSize(16);
+      // Reserve a fixed slot so a charge update never moves the Arabic surah name.
+      float meterWidth = 70;
+      float inset = arabic && batteryPercent >= 0 ? meterWidth + 9 : 0;
+      label(c, name, margin + inset, baseline, size, quiet, Paint.Align.LEFT);
+      if (batteryPercent >= 0) {
+        float x = arabic ? 480 - margin - meterWidth : margin + paint.measureText(name) + 9;
+        float top = baseline - 13;
+        meter.setStyle(Paint.Style.STROKE);
+        meter.setStrokeWidth(1.5f);
+        c.drawRoundRect(x, top, x + 19, top + 10, 2, 2, meter);
+        meter.setStyle(Paint.Style.FILL);
+        c.drawRect(x + 20, top + 3, x + 22, top + 7, meter);
+        c.drawRect(x + 2, top + 2, x + 2 + 15 * batteryPercent / 100f, top + 8, meter);
+        c.drawText(batteryText, x + 27, baseline - 1, meter);
+      }
+      label(
+          c,
+          ui.getString(R.string.page_number, page),
+          480 - margin,
+          baseline,
+          size,
+          quiet,
+          Paint.Align.RIGHT);
+    }
+
     private void drawPage(Canvas c) {
       if (mode == Mode.SILENT) tick(SystemClock.uptimeMillis());
       if (mode == Mode.OVERVIEW && bitmap != null) {
@@ -734,8 +823,7 @@ public final class ReaderActivity extends Activity {
         // Reserve vertical travel for the entire overview, including its header.
         c.translate(0, height * 10);
         float w = 280, h = w * bitmap.getHeight() / bitmap.getWidth();
-        label(c, surahName(book.surahAt(page, offset)), 20, 78, 20, quiet, Paint.Align.LEFT);
-        label(c, ui.getString(R.string.page_number, page), 460, 78, 20, quiet, Paint.Align.RIGHT);
+        drawPageHeader(c, book.surahAt(page, offset), 20, 78, 20);
         paint.setColor(Color.WHITE);
         paint.setColorFilter(green);
         c.drawBitmap(bitmap, null, new RectF(240 - w / 2, 98, 240 + w / 2, 98 + h), paint);
@@ -744,28 +832,76 @@ public final class ReaderActivity extends Activity {
         c.restore();
         return;
       }
-      int active = displayedSurah();
-      label(c, surahName(active), 18, 191, 21, quiet, Paint.Align.LEFT);
-      label(c, ui.getString(R.string.page_number, page), 462, 191, 21, quiet, Paint.Align.RIGHT);
+      drawPageHeader(c, displayedSurah(), 18, 191, 21);
+      float extraHeight = 0;
       if (bitmap != null) {
-        int h = bitmap.getHeight(), y = Math.round(offset * h);
-        int windowHeight = Math.round(Mushaf.WINDOW * h);
-        float scale = 446f / bitmap.getWidth();
-        float destHeight = windowHeight * scale;
-        Rect src = new Rect(0, Math.max(0, y), bitmap.getWidth(), Math.min(h, y + windowHeight));
-        float drawTop = 220 + (src.top - y) * scale;
-        paint.setColor(Color.WHITE);
-        paint.setColorFilter(green);
-        c.drawBitmap(
-            bitmap, src, new RectF(12, drawTop, 458, drawTop + src.height() * scale), paint);
-        paint.setColorFilter(null);
+        float scaledHeight = 446f * bitmap.getHeight() / bitmap.getWidth();
+        float destHeight = Mushaf.WINDOW * scaledHeight;
+        int firstPage = page;
+        float start = offset;
+        if (mode == Mode.LISTEN && page > 1 && offset < book.top[page]) {
+          firstPage--;
+          start += book.pageStride(firstPage);
+        }
+        float end = book.bottom[firstPage] + Mushaf.WINDOW;
+        float seam = end - start;
+        boolean overlap = firstPage < 604 && start > book.bottom[firstPage];
+        if (overlap) {
+          // Decorated openings need extra room for the first line below the surah heading.
+          float heading =
+              book.words.get(book.pageFirst[firstPage + 1]).y() - book.top[firstPage + 1];
+          float reveal =
+              Math.min(1, Math.min((Mushaf.WINDOW - seam) / .08f, (seam + Mushaf.PAGE_GAP) / .06f));
+          extraHeight =
+              Math.max(0, reveal) * Math.max(0, Math.min(.13f, heading - .05f)) * scaledHeight;
+        }
+        c.save();
+        c.clipRect(12, 220, 458, 220 + destHeight + extraHeight);
+        drawPageSlice(c, firstPage, start, 220, end);
+        if (overlap) {
+          float dividerY = 220 + seam * scaledHeight;
+          float nextY = dividerY + Mushaf.PAGE_GAP * scaledHeight;
+          label(
+              c,
+              ui.getString(R.string.page_number, firstPage + 1),
+              240,
+              nextY - 5,
+              14,
+              quiet,
+              Paint.Align.CENTER);
+          drawPageSlice(
+              c,
+              firstPage + 1,
+              book.top[firstPage + 1],
+              nextY,
+              book.bottom[firstPage + 1] + Mushaf.WINDOW);
+        }
+        c.restore();
         paint.setColor(0xff224b27);
         c.drawRect(467, 220, 469, 220 + destHeight, paint);
         paint.setColor(quiet);
         float mark = Math.max(0, Math.min(1 - Mushaf.WINDOW, offset)) * destHeight;
         c.drawRect(466, 220 + mark, 469, 220 + mark + destHeight * Mushaf.WINDOW, paint);
       }
-      label(c, footer(), 18, 458, 19, quiet, Paint.Align.LEFT);
+      label(c, footer(), 18, 458 + extraHeight, 19, quiet, Paint.Align.LEFT);
+    }
+
+    private void drawPageSlice(Canvas c, int number, float start, float panelY, float end) {
+      Bitmap image = pageImage(number);
+      if (image == null || start >= end) return;
+      int h = image.getHeight();
+      float scale = 446f / image.getWidth();
+      int y = Math.round(start * h);
+      int bottom = Math.min(h, Math.round(end * h));
+      c.save();
+      c.clipRect(12, panelY, 458, panelY + (bottom - y) * scale);
+      c.translate(12, panelY - y * scale);
+      c.scale(scale, scale);
+      paint.setColor(Color.WHITE);
+      paint.setColorFilter(green);
+      c.drawBitmap(image, null, new Rect(0, 0, image.getWidth(), h), paint);
+      paint.setColorFilter(null);
+      c.restore();
     }
 
     private void drawList(Canvas c) {

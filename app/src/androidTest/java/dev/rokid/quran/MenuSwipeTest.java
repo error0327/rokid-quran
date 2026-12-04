@@ -172,6 +172,46 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
     key(t + 10, KeyEvent.KEYCODE_ENTER, 0);
   }
 
+  public void testSilentScrollContinuesPastLastLines() throws Throwable {
+    Mushaf book = new Mushaf(reader.getAssets());
+    runTestOnUiThread(
+        () -> {
+          reader.onBackPressed();
+          long t = SystemClock.uptimeMillis();
+          key(t, KeyEvent.KEYCODE_TAB, 0);
+          hud.performClick();
+          for (int steps = (115 - surah()) % 114; steps > 0; steps--)
+            key(t, KeyEvent.KEYCODE_TAB, 0);
+          assertEquals(1, surah());
+          hud.performClick();
+          // Four manual steps from Al-Fatihah's opening reach its last reading window.
+          for (int i = 0; i < 4; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
+          assertTrue(label(), label().contains("page 1,"));
+          reader.onBackPressed();
+          selectSilentScroll();
+          for (int i = 0; i < 3; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
+        });
+    SystemClock.sleep(3500);
+    tapAndWait();
+    runTestOnUiThread(
+        () -> {
+          assertTrue(label(), label().contains("page 1, Paused"));
+          float offset = reader.getSharedPreferences("reader", 0).getFloat("offset", 0);
+          assertTrue("Next page must be in view", offset > book.bottom[1] + Mushaf.PAGE_GAP);
+          assertTrue(
+              "Closing lines must still be in view", offset < book.bottom[1] + Mushaf.WINDOW);
+        });
+    tapAndWait();
+    long deadline = SystemClock.uptimeMillis() + 16000;
+    do {
+      boolean[] crossed = {false};
+      runTestOnUiThread(() -> crossed[0] = label().contains("page 2, Auto-scroll"));
+      if (crossed[0]) return;
+      SystemClock.sleep(100);
+    } while (SystemClock.uptimeMillis() < deadline);
+    fail("Silent scrolling should continue onto page 2");
+  }
+
   private void doubleTapToMenu() {
     long t = SystemClock.uptimeMillis();
     fingerTap(t);
