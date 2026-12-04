@@ -56,6 +56,10 @@ public final class ReaderActivity extends Activity {
   private long lastFrame, endSince;
   private Bitmap bitmap;
   private int loadedPage;
+  // Rokid can report one temple swipe as a burst of horizontal and vertical D-pad keys.
+  private static final long SWIPE_REPORT_GAP_MS = 200;
+  private int lastSwipeDirection;
+  private long lastSwipeReport;
 
   @Override
   public void onCreate(Bundle state) {
@@ -105,6 +109,7 @@ public final class ReaderActivity extends Activity {
 
   @Override
   public void onPause() {
+    lastSwipeDirection = 0;
     foreground = false;
     stopMic();
     if (mode == Mode.SILENT) mode = Mode.PAUSED;
@@ -260,6 +265,7 @@ public final class ReaderActivity extends Activity {
 
   private void tap() {
     if (book == null) return;
+    lastSwipeDirection = 0;
     switch (screen) {
       case READER -> {
         if (mode == Mode.LISTEN) {
@@ -354,6 +360,7 @@ public final class ReaderActivity extends Activity {
 
   @Override
   public void onBackPressed() {
+    lastSwipeDirection = 0;
     if (screen == Screen.MENU) {
       screen = Screen.READER;
       refresh();
@@ -374,9 +381,23 @@ public final class ReaderActivity extends Activity {
             || k == KeyEvent.KEYCODE_DPAD_CENTER
             || k == KeyEvent.KEYCODE_SPACE;
     if (!next && !prev && !select) return super.dispatchKeyEvent(event);
-    if (event.getAction() == KeyEvent.ACTION_DOWN && (!select || event.getRepeatCount() == 0)) {
-      if (select) tap();
-      else move(prev || event.isShiftPressed() ? -1 : 1);
+    if (event.getAction() == KeyEvent.ACTION_DOWN) {
+      int direction = prev || event.isShiftPressed() ? -1 : 1;
+      if (select) {
+        if (event.getRepeatCount() == 0) tap();
+      } else if (k == KeyEvent.KEYCODE_TAB
+          || (screen == Screen.READER && (mode == Mode.MANUAL || mode == Mode.OVERVIEW))) {
+        move(direction);
+      } else if (!hud.fingerDown) {
+        long time = event.getEventTime();
+        boolean separate =
+            direction != lastSwipeDirection
+                || time < lastSwipeReport
+                || time - lastSwipeReport >= SWIPE_REPORT_GAP_MS;
+        lastSwipeDirection = direction;
+        lastSwipeReport = time;
+        if (separate && event.getRepeatCount() == 0) move(direction);
+      }
     }
     return true;
   }
@@ -455,6 +476,7 @@ public final class ReaderActivity extends Activity {
     private final int bright = Color.rgb(138, 255, 137), quiet = Color.rgb(103, 208, 113);
     private final LightingColorFilter green = new LightingColorFilter(bright, 0);
     private float downX, downY;
+    private boolean fingerDown, longPressed;
 
     Hud() {
       super(ReaderActivity.this);
@@ -475,8 +497,6 @@ public final class ReaderActivity extends Activity {
             new GestureDetector.SimpleOnGestureListener() {
               @Override
               public boolean onDown(android.view.MotionEvent e) {
-                downX = e.getX();
-                downY = e.getY();
                 return true;
               }
 
@@ -484,13 +504,6 @@ public final class ReaderActivity extends Activity {
               public boolean onSingleTapUp(android.view.MotionEvent e) {
                 float dx = e.getX() - downX, dy = e.getY() - downY;
                 if (Math.max(Math.abs(dx), Math.abs(dy)) < getWidth() * .055f) performClick();
-                else swipe(dx, dy);
-                return true;
-              }
-
-              @Override
-              public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
-                swipe(b.getX() - downX, b.getY() - downY);
                 return true;
               }
 
@@ -500,26 +513,32 @@ public final class ReaderActivity extends Activity {
               }
             });
 
-    private void swipe(float dx, float dy) {
-      move((Math.abs(dx) > Math.abs(dy) ? dx : dy) < 0 ? 1 : -1);
-    }
-
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-      if (e.getActionMasked() == MotionEvent.ACTION_DOWN) slowSwipe = false;
-      boolean handled = gestures.onTouchEvent(e);
-      if (e.getActionMasked() == MotionEvent.ACTION_UP && !handled && !slowSwipe) {
-        float dx = e.getX() - downX, dy = e.getY() - downY;
-        if (Math.max(Math.abs(dx), Math.abs(dy)) > getWidth() * .055f) swipe(dx, dy);
+      int action = e.getActionMasked();
+      if (action == MotionEvent.ACTION_DOWN) {
+        fingerDown = true;
+        longPressed = false;
+        downX = e.getX();
+        downY = e.getY();
       }
+      gestures.onTouchEvent(e);
+      if (action == MotionEvent.ACTION_UP && fingerDown && !longPressed) {
+        float dx = e.getX() - downX, dy = e.getY() - downY;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) >= getWidth() * .055f) {
+          lastSwipeDirection = (Math.abs(dx) > Math.abs(dy) ? dx : dy) < 0 ? 1 : -1;
+          lastSwipeReport = e.getEventTime();
+          move(lastSwipeDirection);
+        }
+      }
+      if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
+        fingerDown = false;
       return true;
     }
 
-    private boolean slowSwipe;
-
     @Override
     public boolean performLongClick() {
-      slowSwipe = true;
+      longPressed = true;
       return super.performLongClick();
     }
 

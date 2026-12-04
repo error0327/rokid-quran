@@ -1,0 +1,109 @@
+package dev.rokid.quran;
+
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.os.SystemClock;
+import android.test.InstrumentationTestCase;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+
+public final class MenuSwipeTest extends InstrumentationTestCase {
+  private ReaderActivity reader;
+  private View hud;
+
+  public void testOneMovementPerSwipeAcrossMenus() throws Throwable {
+    Instrumentation test = getInstrumentation();
+    Intent launch =
+        new Intent(test.getTargetContext(), ReaderActivity.class)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+    reader = (ReaderActivity) test.startActivitySync(launch);
+    try {
+      hud = ((ViewGroup) reader.findViewById(android.R.id.content)).getChildAt(0);
+      long deadline = SystemClock.uptimeMillis() + 10000;
+      while (SystemClock.uptimeMillis() < deadline) {
+        boolean[] ready = {false};
+        test.runOnMainSync(() -> ready[0] = label().contains("Tap for mic"));
+        if (ready[0]) break;
+        SystemClock.sleep(50);
+      }
+      runTestOnUiThread(
+          () -> {
+            long t = SystemClock.uptimeMillis();
+            // Two axes and a held-key repeat can describe one temple swipe.
+            key(t, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+            key(t + 15, KeyEvent.KEYCODE_DPAD_DOWN, 0);
+            key(t + 35, KeyEvent.KEYCODE_DPAD_RIGHT, 1);
+            assertEquals("Menu, Find my recitation", label());
+            key(t + 300, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+            key(t + 320, KeyEvent.KEYCODE_DPAD_DOWN, 0);
+            assertEquals("Menu, Surahs", label());
+            key(t + 340, KeyEvent.KEYCODE_ENTER, 0);
+            int first = surah();
+            touch(t + 345, t + 345, MotionEvent.ACTION_DOWN, 350);
+            touch(t + 345, t + 349, MotionEvent.ACTION_MOVE, 80);
+            touch(t + 345, t + 350, MotionEvent.ACTION_CANCEL, 80);
+            assertEquals(first, surah());
+            // Two complete, closely spaced finger contacts must each count.
+            swipe(t + 360, 45, true);
+            assertEquals(first % 114 + 1, surah());
+            swipe(t + 420, 45, true);
+            assertEquals((first + 1) % 114 + 1, surah());
+            // A trailing key from the second contact must not move again.
+            key(t + 475, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+            assertEquals((first + 1) % 114 + 1, surah());
+            swipe(t + 700, 650, false);
+            assertEquals(first % 114 + 1, surah());
+            reader.onBackPressed();
+            swipe(t + 1400, 40, false);
+            assertEquals("Menu, Full printed page", label());
+            swipe(t + 1460, 40, false);
+            assertEquals("Menu, Settings", label());
+            key(t + 1510, KeyEvent.KEYCODE_ENTER, 0);
+            assertTrue(label(), label().startsWith("Move up,"));
+            swipe(t + 1600, 450, true);
+            assertTrue(label(), label().startsWith("Center display,"));
+            key(t + 2400, KeyEvent.KEYCODE_DPAD_LEFT, 0);
+            key(t + 2415, KeyEvent.KEYCODE_DPAD_UP, 0);
+            assertTrue(label(), label().startsWith("Move up,"));
+          });
+    } finally {
+      test.runOnMainSync(reader::finish);
+    }
+  }
+
+  private String label() {
+    return String.valueOf(hud.getContentDescription());
+  }
+
+  private int surah() {
+    return Integer.parseInt(label().split(", ")[1]);
+  }
+
+  private void key(long time, int code, int repeats) {
+    reader.dispatchKeyEvent(new KeyEvent(time, time, KeyEvent.ACTION_DOWN, code, repeats));
+    reader.dispatchKeyEvent(new KeyEvent(time, time + 1, KeyEvent.ACTION_UP, code, 0));
+  }
+
+  private void swipe(long start, int duration, boolean forward) {
+    int from = forward ? 350 : 80, to = forward ? 80 : 350;
+    touch(start, start, MotionEvent.ACTION_DOWN, from);
+    touch(start, start + duration / 3, MotionEvent.ACTION_MOVE, (2 * from + to) / 3);
+    key(
+        start + duration / 2,
+        forward ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT,
+        0);
+    touch(start, start + duration * 2 / 3, MotionEvent.ACTION_MOVE, (from + 2 * to) / 3);
+    touch(start, start + duration, MotionEvent.ACTION_UP, to);
+  }
+
+  private void touch(long start, long time, int action, int x) {
+    MotionEvent event = MotionEvent.obtain(start, time, action, x, 320, 0);
+    try {
+      hud.dispatchTouchEvent(event);
+    } finally {
+      event.recycle();
+    }
+  }
+}
