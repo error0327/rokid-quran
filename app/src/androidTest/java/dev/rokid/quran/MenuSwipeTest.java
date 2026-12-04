@@ -91,6 +91,34 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
         });
   }
 
+  public void testAppLanguageSelection() throws Throwable {
+    runTestOnUiThread(
+        () -> {
+          reader.onBackPressed();
+          long t = SystemClock.uptimeMillis();
+          for (int i = 0; i < 4; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
+          hud.performClick();
+          for (int i = 0; i < 4; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
+          assertEquals("App language, English", label());
+          hud.performClick();
+          swipe(t + 100, 45, false);
+          assertEquals("App language, العربية", label());
+          reader.onBackPressed();
+          assertEquals("App language, English", label());
+          hud.performClick();
+          swipe(t + 200, 45, false);
+          hud.performClick();
+          assertEquals("لغة التطبيق، العربية", label());
+          assertEquals("ar", reader.getSharedPreferences("reader", 0).getString("language", ""));
+          hud.performClick();
+          assertEquals("لغة التطبيق، العربية ✓", label());
+          swipe(t + 300, 45, true);
+          hud.performClick();
+          assertEquals("App language, English", label());
+          assertEquals("en", reader.getSharedPreferences("reader", 0).getString("language", ""));
+        });
+  }
+
   public void testSilentScrollGestures() throws Throwable {
     runTestOnUiThread(
         () -> {

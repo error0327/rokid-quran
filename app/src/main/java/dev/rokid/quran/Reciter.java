@@ -46,7 +46,7 @@ final class Reciter {
   private AudioRecord mic;
 
   Reciter(Context context, Listener events) {
-    app = context.getApplicationContext();
+    app = context;
     this.events = events;
   }
 
@@ -61,7 +61,7 @@ final class Reciter {
       while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
     }
     if (part.length() != 59707625 || !part.renameTo(f))
-      throw new IOException("Incomplete recitation model");
+      throw new IOException(app.getString(R.string.model_incomplete));
     return f;
   }
 
@@ -82,13 +82,13 @@ final class Reciter {
       Input input = source == null ? openMicrophone() : source;
       capture = new Thread(() -> capture(input), "Quran microphone");
       capture.start();
-      events.status("Mic open · loading recognizer…");
+      events.status(app.getString(R.string.mic_loading));
       long local = load(model(app).getPath());
-      if (local == 0) throw new IOException("Cannot load recitation model");
+      if (local == 0) throw new IOException(app.getString(R.string.model_error));
       synchronized (this) {
         handle = local;
       }
-      events.status("Mic ready · recite a few words");
+      events.status(app.getString(R.string.mic_ready));
       long readyAt = SystemClock.elapsedRealtime();
       String lastHint = "";
       long last = 0, lastVoice = 0;
@@ -101,7 +101,9 @@ final class Reciter {
                   || (written - last < RATE * 3 / 2 && written - voiced < RATE / 2))) {
             if (voiced == 0 && SystemClock.elapsedRealtime() - readyAt >= 2200) {
               String hint =
-                  hasSignal ? "Mic quiet · recite a little louder" : "No mic signal · tap to stop";
+                  hasSignal
+                      ? app.getString(R.string.mic_quiet)
+                      : app.getString(R.string.mic_no_signal);
               if (!hint.equals(lastHint)) {
                 events.status(hint);
                 lastHint = hint;
@@ -119,14 +121,15 @@ final class Reciter {
           last = written;
           lastVoice = voiced;
         }
-        events.status("Sound detected · finding ayah…");
+        events.status(app.getString(R.string.mic_matching));
         liftQuietAudio(samples);
         String transcript = decode(local, samples);
         if (!stopped) events.heard(transcript);
       }
     } catch (Exception | LinkageError e) {
       if (!stopped)
-        events.error(e.getMessage() == null ? "Microphone unavailable" : e.getMessage());
+        events.error(
+            e.getMessage() == null ? app.getString(R.string.mic_unavailable) : e.getMessage());
     } finally {
       stop();
       if (mic != null && mic.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) mic.stop();
@@ -165,7 +168,7 @@ final class Reciter {
     boolean started = false;
     try {
       if (recorder.getState() != AudioRecord.STATE_INITIALIZED)
-        throw new IOException("Microphone unavailable");
+        throw new IOException(app.getString(R.string.mic_unavailable));
       if (source == MediaRecorder.AudioSource.MIC) {
         AudioManager audio = app.getSystemService(AudioManager.class);
         for (AudioDeviceInfo device : audio.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
@@ -177,7 +180,7 @@ final class Reciter {
       }
       recorder.startRecording();
       started = recorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING;
-      if (!started) throw new IOException("Microphone unavailable");
+      if (!started) throw new IOException(app.getString(R.string.mic_unavailable));
       return recorder;
     } finally {
       if (!started) recorder.release();
@@ -198,7 +201,7 @@ final class Reciter {
       while (!stopped) {
         int n = input.read(block);
         if (n <= 0) {
-          if (!stopped) throw new IllegalStateException("Microphone disconnected");
+          if (!stopped) throw new IllegalStateException(app.getString(R.string.mic_disconnected));
           break;
         }
         long energy = 0, sum = 0;
@@ -230,7 +233,7 @@ final class Reciter {
         }
       }
     } catch (RuntimeException e) {
-      if (!stopped) events.error("Microphone disconnected");
+      if (!stopped) events.error(app.getString(R.string.mic_disconnected));
       stop();
     }
   }

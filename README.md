@@ -1,6 +1,6 @@
 # Rokid Quran
 
-Rokid Quran 0.1.4 is a standalone, offline Android reader for the Rokid glasses. It includes the 604-page Madinah Hafs mushaf, all 114 surahs, and a local Arabic recitation recognizer. The application requests microphone access and has no Internet permission.
+Rokid Quran 0.1.5 is a standalone, offline Android reader for the Rokid glasses. It includes the 604-page Madinah Hafs mushaf, all 114 surahs, and a local Arabic recitation recognizer. The application requests microphone access and has no Internet permission.
 
 ## Reading on the glasses
 
@@ -9,6 +9,7 @@ Rokid Quran 0.1.4 is a standalone, offline Android reader for the Rokid glasses.
 - **Surahs** opens an Arabic and English index. Select a surah, then swipe to read manually or tap for the microphone.
 - **Full printed page** shows the entire page. Swipe to turn pages or tap to start voice search from the overview.
 - **Silent auto-scroll** moves through each printed page, then turns to the next page. Swipe forward to read faster or backward to read slower. Each swipe adjusts the saved speed by one of four levels. Tap to pause or resume at the same spot. Double-tap to return to the main menu, even while paused. Settings also offers reading speed and a saved vertical position with a Center reset.
+- **Settings → App language** offers العربية (Arabic) and English. Swipe to a language and tap to apply it. The choice is saved for the next launch.
 - Leaving the app saves your place and stops microphone capture. Opening the app returns to the reader with the microphone off.
 
 ## Build
