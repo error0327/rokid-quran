@@ -50,7 +50,11 @@ public final class ReaderActivity extends Activity {
     R.string.full_page
   };
   private static final int[] SETTINGS = {
-    R.string.display, R.string.reading_speed, R.string.app_language, R.string.mic_sensitivity
+    R.string.display,
+    R.string.reading_speed,
+    R.string.app_language,
+    R.string.audio_source,
+    R.string.mic_sensitivity
   };
   private static final int[] DISPLAY = {
     R.string.move_up, R.string.center_display, R.string.move_down
@@ -86,6 +90,7 @@ public final class ReaderActivity extends Activity {
   private boolean arabic;
   private int choice;
   private boolean openHall;
+  private MicSensitivity sensitivity;
   private final Handler main = new Handler(Looper.getMainLooper());
   private SharedPreferences prefs;
   private Mushaf book;
@@ -123,6 +128,7 @@ public final class ReaderActivity extends Activity {
     getWindow().getDecorView().setSystemUiVisibility(5894);
     prefs = getSharedPreferences("reader", MODE_PRIVATE);
     openHall = prefs.getBoolean("openHall", false);
+    sensitivity = MicSensitivity.fromLevel(prefs.getInt("micSensitivity", 1));
     setLanguage("ar".equals(prefs.getString("language", "en")));
     status = ui.getString(R.string.opening_book);
     page = Math.max(1, Math.min(604, prefs.getInt("page", 1)));
@@ -262,7 +268,10 @@ public final class ReaderActivity extends Activity {
         new Reciter(
             ui,
             openHall,
+            sensitivity,
             new Reciter.Listener() {
+              private int confirmed = -1;
+
               public void status(String s) {
                 main.post(
                     () -> {
@@ -273,13 +282,16 @@ public final class ReaderActivity extends Activity {
                     });
               }
 
-              public void heard(String text) {
-                int position = book.locate(text, lock);
+              public boolean heard(String text) {
+                int position = book.locate(text, confirmed);
+                if (position >= 0 && position == confirmed) return true;
+                if (position >= 0) confirmed = position;
                 main.post(
                     () -> {
                       if (session != generation || !foreground) return;
                       followAt(position);
                     });
+                return position >= 0;
               }
 
               public void error(String s) {
@@ -425,6 +437,9 @@ public final class ReaderActivity extends Activity {
         if (SETTINGS[setting] == R.string.app_language) {
           setLanguage(choice == 0);
           prefs.edit().putString("language", arabic ? "ar" : "en").apply();
+        } else if (SETTINGS[setting] == R.string.mic_sensitivity) {
+          sensitivity = MicSensitivity.fromLevel(choice);
+          prefs.edit().putInt("micSensitivity", choice).apply();
         } else {
           openHall = choice == 1;
           prefs.edit().putBoolean("openHall", openHall).apply();
@@ -461,7 +476,7 @@ public final class ReaderActivity extends Activity {
     hud.pendingTap = PendingTap.NONE;
     switch (screen) {
       case SURAHS -> surah = 1 + Math.floorMod(surah - 1 + direction, 114);
-      case CHOICE -> choice = Math.floorMod(choice + direction, 2);
+      case CHOICE -> choice = Math.floorMod(choice + direction, choiceCount());
       case SETTINGS -> setting = Math.floorMod(setting + direction, SETTINGS.length);
       case DISPLAY -> displayChoice = Math.floorMod(displayChoice + direction, DISPLAY.length);
       case MENU -> menu = Math.floorMod(menu + direction, MENU.length);
@@ -596,12 +611,19 @@ public final class ReaderActivity extends Activity {
     hud.invalidate();
   }
 
+  private int choiceCount() {
+    return SETTINGS[setting] == R.string.mic_sensitivity ? MicSensitivity.values().length : 2;
+  }
+
   private int savedChoice() {
+    if (SETTINGS[setting] == R.string.mic_sensitivity) return sensitivity.ordinal();
     if (SETTINGS[setting] == R.string.app_language) return arabic ? 0 : 1;
     return openHall ? 1 : 0;
   }
 
   private String choiceName(int index) {
+    if (SETTINGS[setting] == R.string.mic_sensitivity)
+      return ui.getString(MicSensitivity.fromLevel(index).label);
     if (SETTINGS[setting] == R.string.app_language) return LANGUAGES[index];
     return ui.getString(index == 0 ? R.string.personal_reading : R.string.hall_reading);
   }
@@ -927,7 +949,7 @@ public final class ReaderActivity extends Activity {
         case CHOICE -> {
           title = SETTINGS[setting];
           current = choice;
-          count = 2;
+          count = choiceCount();
         }
         default -> {
           title = R.string.reader_menu;
@@ -947,7 +969,7 @@ public final class ReaderActivity extends Activity {
             Paint.Align.RIGHT);
       for (int row = 0; row < (choices ? count : 3); row++) {
         int i = choices ? row : Math.floorMod(current + row - 1, count);
-        int y = choices ? 286 + row * 68 : 252 + row * 68;
+        int y = choices ? 320 + (2 * row - count + 1) * 34 : 252 + row * 68;
         String s =
             switch (screen) {
               case SURAHS -> ui.getString(R.string.index_name, i + 1, surahName(i + 1));

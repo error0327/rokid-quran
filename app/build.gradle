@@ -8,8 +8,8 @@ android {
         applicationId 'dev.rokid.quran'
         minSdk 29
         targetSdk 32
-        versionCode 19
-        versionName '0.1.18'
+        versionCode 20
+        versionName '0.1.19'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
         externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static'; cppFlags '-std=c++17' } }
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
@@ -21,3 +21,5 @@ android {
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     applicationVariants.configureEach { variant -> variant.outputs.configureEach { outputFileName = 'Quran.apk' } }
 }
+
+dependencies { implementation 'com.github.gkonovalov.android-vad:webrtc:2.0.10' }

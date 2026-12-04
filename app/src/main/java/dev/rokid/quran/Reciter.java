@@ -23,7 +23,7 @@ final class Reciter {
   interface Listener {
     void status(String message);
 
-    void heard(String text);
+    boolean heard(String text);
 
     void error(String message);
   }
@@ -38,6 +38,7 @@ final class Reciter {
   private final Context app;
   private final Listener events;
   private final boolean openHall;
+  private final MicSensitivity sensitivity;
   private volatile int pickupChannels = -1;
   private volatile boolean stopped;
   private long handle, written, voiced;
@@ -47,9 +48,10 @@ final class Reciter {
   private boolean hasSignal;
   private AudioRecord mic;
 
-  Reciter(Context context, boolean openHall, Listener events) {
+  Reciter(Context context, boolean openHall, MicSensitivity sensitivity, Listener events) {
     app = context;
     this.openHall = openHall;
+    this.sensitivity = sensitivity;
     this.events = events;
   }
 
@@ -94,14 +96,16 @@ final class Reciter {
       events.status(micStatus(R.string.mic_ready));
       long readyAt = SystemClock.elapsedRealtime();
       String lastHint = "";
-      long last = 0, lastVoice = 0;
+      long last = 0, lastVoice = 0, flushedVoice = 0;
+      boolean following = false;
       while (!stopped) {
         short[] samples;
         synchronized (this) {
           while (!stopped
               && (available < RATE * 2
-                  || voiced <= lastVoice
-                  || (written - last < RATE * 3 / 2 && written - voiced < RATE / 2))) {
+                  || !((voiced > lastVoice
+                          && written - last >= (following ? RATE / 2 : RATE * 3 / 2))
+                      || (voiced > flushedVoice && written - voiced >= RATE / 2)))) {
             if (voiced == 0 && SystemClock.elapsedRealtime() - readyAt >= 2200) {
               String hint = micStatus(hasSignal ? R.string.mic_quiet : R.string.mic_no_signal);
               if (!hint.equals(lastHint)) {
@@ -120,11 +124,12 @@ final class Reciter {
           System.arraycopy(ring, 0, samples, n, length - n);
           last = written;
           lastVoice = voiced;
+          if (written - voiced >= RATE / 2) flushedVoice = voiced;
         }
         events.status(micStatus(R.string.mic_matching));
         liftQuietAudio(samples);
         String transcript = decode(local, samples);
-        if (!stopped) events.heard(transcript);
+        if (!stopped && events.heard(transcript)) following = true;
       }
     } catch (Exception | LinkageError e) {
       if (!stopped)
@@ -307,7 +312,7 @@ final class Reciter {
         }
         captureFrames(input);
       }
-    } catch (RuntimeException | IOException e) {
+    } catch (RuntimeException | IOException | LinkageError e) {
       if (!stopped) events.error(app.getString(R.string.mic_disconnected));
       stop();
     }
@@ -315,39 +320,60 @@ final class Reciter {
 
   private void captureFrames(Input input) {
     short[] block = new short[800];
-    while (!stopped) {
-      int n = input.read(block);
-      if (n <= 0) {
-        if (!stopped) throw new IllegalStateException(app.getString(R.string.mic_disconnected));
-        break;
+    short[] frame = new short[MicSensitivity.Detector.FRAME];
+    int filled = 0;
+    try (MicSensitivity.Detector detector = new MicSensitivity.Detector(sensitivity)) {
+      while (!stopped) {
+        int n = input.read(block);
+        if (n <= 0) {
+          if (!stopped) throw new IllegalStateException(app.getString(R.string.mic_disconnected));
+          break;
+        }
+        for (int offset = 0; offset < n; ) {
+          int copy = Math.min(n - offset, frame.length - filled);
+          System.arraycopy(block, offset, frame, filled, copy);
+          offset += copy;
+          filled += copy;
+          if (filled == frame.length) {
+            consumeFrame(frame, detector);
+            filled = 0;
+          }
+        }
       }
-      long energy = 0, sum = 0;
+    }
+  }
+
+  private void consumeFrame(short[] block, MicSensitivity.Detector detector) {
+    int n = block.length;
+    long energy = 0, sum = 0;
+    for (int i = 0; i < n; i++) {
+      sum += block[i];
+      energy += (long) block[i] * block[i];
+    }
+    double mean = sum / (double) n;
+    double rms = Math.sqrt(Math.max(0, energy / (double) n - mean * mean));
+    if (noiseRms < 0) noiseRms = rms;
+    // Keep the existing quiet-recitation energy trigger alongside speech detection.
+    boolean speech = detector.detect(block);
+    boolean sound =
+        speech || (sensitivity != MicSensitivity.LOW && rms > Math.max(8, noiseRms * 1.8));
+    noiseRms += (rms - noiseRms) * (rms < noiseRms ? .35 : .01);
+    synchronized (this) {
+      captured += n;
+      if (rms > 1) hasSignal = true;
+      // Keep the end of a phrase available while the model starts or is busy.
+      // A fresh phrase after a pause should not inherit words from the last one.
+      if (sound && captured - lastVoiceFrame > RATE * 2L) available = 0;
+      if (!sound && available >= RATE * 2 && written - voiced >= RATE) return;
       for (int i = 0; i < n; i++) {
-        sum += block[i];
-        energy += (long) block[i] * block[i];
+        ring[(int) (written++ % ring.length)] = block[i];
       }
-      double mean = sum / (double) n;
-      double rms = Math.sqrt(Math.max(0, energy / (double) n - mean * mean));
-      if (noiseRms < 0) noiseRms = rms;
-      boolean sound = rms > Math.max(8, noiseRms * 1.8);
-      noiseRms += (rms - noiseRms) * (rms < noiseRms ? .35 : .01);
-      synchronized (this) {
-        captured += n;
-        if (rms > 1) hasSignal = true;
-        // Keep the end of a phrase available while the model starts or is busy.
-        // A fresh phrase after a pause should not inherit words from the last one.
-        if (sound && captured - lastVoiceFrame > RATE * 2L) available = 0;
-        if (!sound && available >= RATE * 2 && written - voiced >= RATE) continue;
-        for (int i = 0; i < n; i++) {
-          ring[(int) (written++ % ring.length)] = block[i];
-        }
-        available = Math.min(ring.length, available + n);
-        if (sound) {
-          voiced = written;
-          lastVoiceFrame = captured;
-        }
-        notifyAll();
+      available = Math.min(ring.length, available + n);
+      if (sound) {
+        voiced = written;
+        lastVoiceFrame = captured;
       }
+      notifyAll();
     }
   }
 }

@@ -119,6 +119,27 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     await("page 604, Following  ·  112:1", 20000);
   }
 
+  public void testSensitivityLevelsOnTheSameQuietRecitation() throws Exception {
+    short[] recording = read(new File(activity.getFilesDir(), "qa-112-1-604.pcm"));
+    int[] detected = new int[4];
+    for (int attenuation = 32; attenuation <= 1024; attenuation *= 2) {
+      for (MicSensitivity level : MicSensitivity.values()) {
+        short[] frame = new short[MicSensitivity.Detector.FRAME];
+        try (MicSensitivity.Detector detector = new MicSensitivity.Detector(level)) {
+          for (int pos = 0; pos + frame.length <= recording.length; pos += frame.length) {
+            for (int i = 0; i < frame.length; i++)
+              frame[i] = (short) (recording[pos + i] / attenuation);
+            if (detector.detect(frame)) detected[level.ordinal()]++;
+          }
+        }
+      }
+    }
+    String counts = Arrays.toString(detected);
+    assertTrue(counts, detected[0] <= detected[1]);
+    assertTrue(counts, detected[1] < detected[2]);
+    assertTrue(counts, detected[2] < detected[3]);
+  }
+
   public void testLastAyahRecordingTurnsPageWithoutNextAyah() throws Exception {
     play(read(new File(activity.getFilesDir(), "page-end-002016.pcm")));
     await("page 4, Continue  ·  2:17", 30000);

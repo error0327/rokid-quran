@@ -5,3 +5,5 @@ https://github.com/zonetecde/mushaf-layout
 Whisper Base by OpenAI. Quran fine-tuning by Tarteel AI. GGML Q5_1 conversion by Bilel Moussaoui. Weights distributed under Apache License 2.0.
 https://huggingface.co/bilelmoussaoui/whisper-base-quran-ggml
 Native runtime whisper.cpp and GGML by Georgi Gerganov and contributors. MIT License.
+Speech detection uses Android VAD 2.0.10 by Georgiy Konovalov and WebRTC VAD by the WebRTC project authors. Both license notices are included.
+https://github.com/gkonovalov/android-vad

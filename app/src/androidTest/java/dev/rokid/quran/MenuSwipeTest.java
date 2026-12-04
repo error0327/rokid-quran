@@ -123,6 +123,41 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
         });
   }
 
+  public void testAudioSourceAndSensitivityAreIndependent() throws Throwable {
+    runTestOnUiThread(
+        () -> {
+          reader.onBackPressed();
+          long t = SystemClock.uptimeMillis();
+          for (int i = 0; i < 3; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
+          hud.performClick();
+          for (int i = 0; i < 3; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
+          assertEquals("Audio source, Personal reading", label());
+          hud.performClick();
+          key(t, KeyEvent.KEYCODE_TAB, 0);
+          hud.performClick();
+          assertEquals("Audio source, Open hall reading", label());
+          key(t, KeyEvent.KEYCODE_TAB, 0);
+          assertEquals("Microphone sensitivity, Normal", label());
+          String[] levels = {"High", "Super high", "Low", "Normal"};
+          int[] saved = {2, 3, 0, 1};
+          for (int i = 0; i < levels.length; i++) {
+            hud.performClick();
+            key(t, KeyEvent.KEYCODE_TAB, 0);
+            hud.performClick();
+            assertEquals("Microphone sensitivity, " + levels[i], label());
+            assertEquals(
+                saved[i], reader.getSharedPreferences("reader", 0).getInt("micSensitivity", -1));
+            assertTrue(reader.getSharedPreferences("reader", 0).getBoolean("openHall", false));
+          }
+          swipe(t + 100, 45, false);
+          assertEquals("Audio source, Open hall reading", label());
+          hud.performClick();
+          key(t, KeyEvent.KEYCODE_TAB, 0);
+          hud.performClick();
+          assertEquals("Audio source, Personal reading", label());
+        });
+  }
+
   public void testSilentScrollGestures() throws Throwable {
     runTestOnUiThread(
         () -> {

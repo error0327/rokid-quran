@@ -99,8 +99,9 @@ final class Mushaf {
       return Math.max(top[word.page], word.y - .055f);
     if ((last + 1 == words.size() || words.get(last + 1).page != word.page)
         && word.y - lineHeight / 2 >= bottom[word.page]) return bottom[word.page];
-    float center = end - start + lineHeight <= WINDOW ? (start + end) / 2 : word.y;
-    return clamp(word.page, center - WINDOW / 2);
+    boolean fits = end - start + lineHeight <= WINDOW;
+    float offset = (fits ? (start + end) / 2 : word.y) - WINDOW * .4f;
+    return clamp(word.page, fits ? Math.min(offset, start - lineHeight / 2) : offset);
   }
 
   private static boolean sameAyah(Word a, Word b) {
@@ -117,14 +118,18 @@ final class Mushaf {
     return s;
   }
 
-  // Score contiguous phrases ending near exact word anchors. Only speech with a
-  // distinctive lead may move the reader. Nearby repeats can use a previous lock.
-  int locate(String transcript, int previous) {
+  private static List<String> queryWords(String transcript) {
     List<String> query = new ArrayList<>();
     for (String raw : transcript.split("\\s+")) {
       String s = normalize(raw);
       if (!s.isEmpty()) query.add(s);
     }
+    return query;
+  }
+
+  // Search the whole book only for the first match in a microphone session.
+  int locate(String transcript, int previous) {
+    List<String> query = queryWords(transcript);
     int count = query.size();
     // A separately recited final word is sufficient only after its immediate predecessor.
     if (count == 1
@@ -135,19 +140,27 @@ final class Mushaf {
     if (count < 2) return -1;
     int length = Math.min(count, 12), first = count - length;
     HashSet<Integer> starts = new HashSet<>();
-    for (int j = 0; j < length; j++) {
-      List<Integer> hits = occurrences.get(query.get(first + j));
-      if (hits == null || hits.size() > 8000) continue;
-      for (int hit : hits) for (int drift = -1; drift <= 1; drift++) starts.add(hit - j + drift);
+    int limit = previous < 0 ? words.size() - 1 : Math.min(words.size() - 1, previous + 24);
+    if (previous >= 0) {
+      // Include the preceding words as acoustic context, but only advance along this passage.
+      for (int i = Math.max(0, previous - length - 1); i <= limit; i++) starts.add(i);
+    } else {
+      for (int j = 0; j < length; j++) {
+        List<Integer> hits = occurrences.get(query.get(first + j));
+        if (hits == null || hits.size() > 8000) continue;
+        for (int hit : hits) for (int drift = -1; drift <= 1; drift++) starts.add(hit - j + drift);
+      }
     }
     int best = 0, second = 0, bestEnd = -1;
     HashMap<Integer, Integer> byEnd = new HashMap<>();
     for (int start : starts) {
       if (start < 0 || start >= words.size()) continue;
       int wi = start, matched = 0, score = 0, last = -1, letters = 0;
+      int contiguous = 0, lastQuery = -1;
       for (int j = first; j < count && wi < words.size(); j++) {
         String q = query.get(j);
         if (!words.get(wi).text.equals(q)) {
+          contiguous = 0;
           if (wi + 1 < words.size() && words.get(wi + 1).text.equals(q)) {
             wi++;
             score--;
@@ -160,13 +173,28 @@ final class Mushaf {
             continue;
           }
         }
+        contiguous++;
+        lastQuery = j;
         letters += q.length();
         score += 4;
         matched++;
         last = wi++;
       }
       if (matched < 2 || letters < 7 || matched * 3 < length * 2 || last < 0) continue;
-      if (previous >= 0 && last >= previous - 5 && last <= previous + 24) score += 3;
+      if (previous >= 0) {
+        if (last < previous || last > limit || lastQuery != count - 1) continue;
+        // Skipping missed words requires more evidence than continuing the next words in order.
+        if (last - contiguous + 1 > previous + 1 && contiguous < 3) continue;
+        int surah = words.get(previous).surah;
+        if (words.get(last).surah != surah) {
+          if (words.get(last).surah != surah + 1) continue;
+          int runStart = last - contiguous + 1;
+          if (runStart > previous + 1
+              && !(words.get(last).page == words.get(previous).page + 1
+                  && runStart <= firstWord[surah + 1] + 2
+                  && contiguous >= 3)) continue;
+        }
+      }
       byEnd.merge(last, score, Math::max);
     }
     for (Map.Entry<Integer, Integer> e : byEnd.entrySet()) {

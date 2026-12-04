@@ -4,6 +4,23 @@ import android.content.Context;
 import android.test.InstrumentationTestCase;
 
 public final class ReaderTests extends InstrumentationTestCase {
+  public void testSensitivityConditionsAudioForRecognition() {
+    for (MicSensitivity level : MicSensitivity.values()) {
+      try (MicSensitivity.Detector detector = new MicSensitivity.Detector(level)) {
+        short[] frame = new short[320];
+        frame[0] = -200;
+        detector.detect(frame);
+        assertEquals(level == MicSensitivity.SUPER_HIGH ? -6400 : -200, frame[0]);
+        frame[0] = Short.MIN_VALUE;
+        detector.detect(frame);
+        assertEquals(Short.MIN_VALUE, frame[0]);
+        frame[0] = 200;
+        detector.detect(frame);
+        assertEquals(level == MicSensitivity.SUPER_HIGH ? 224 : 200, frame[0]);
+      }
+    }
+  }
+
   public void testRoomPickupMixesDistinctChannelsAndBalancesTheWearer() {
     RoomChannels mixer = new RoomChannels();
     short[] input = new short[RoomChannels.FRAME * RoomChannels.COUNT];
@@ -71,9 +88,11 @@ public final class ReaderTests extends InstrumentationTestCase {
     assertEquals(last, book.locate("مهتدين", last - 1));
     assertEquals(-1, book.locate("مهتدين", -1));
     assertEquals(-1, book.locate("مهتدين", last - 2));
+    assertEquals(last + 3, book.locate("مثلهم كمثل الذي", last - 2));
+    assertEquals(-1, book.locate("قل هو الله أحد", last - 2));
     int longAyah = book.pageFirst[48] + 64; // A middle line of the page-long ayah 2:282.
     assertEquals(
-        book.words.get(longAyah).y(), book.voiceOffset(longAyah) + Mushaf.WINDOW / 2, .0001f);
+        book.words.get(longAyah).y(), book.voiceOffset(longAyah) + Mushaf.WINDOW * .4f, .0001f);
     assertFalse(book.turnsPageAfter(book.words.size() - 1));
     for (int p = 1; p <= 604; p++) {
       int end = p == 604 ? book.words.size() : book.pageFirst[p + 1];
