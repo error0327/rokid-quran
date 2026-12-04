@@ -1,16 +1,15 @@
 <resources>
-    <string name="find_recitation">"تحديد موضع تلاوتي"</string>
     <string name="surahs">"فهرس السور"</string>
     <string name="silent_scroll">"التمرير التلقائي الصامت"</string>
-    <string name="read_manually">"القراءة اليدوية"</string>
+    <string name="open_quran">"فتح المصحف"</string>
     <string name="settings">"الإعدادات"</string>
     <string name="full_page">"الصفحة المطبوعة كاملة"</string>
+    <string name="display">"العرض"</string>
     <string name="move_up">"رفع العرض"</string>
     <string name="center_display">"توسيط العرض"</string>
     <string name="move_down">"خفض العرض"</string>
     <string name="reading_speed">"سرعة القراءة"</string>
     <string name="app_language">"لغة التطبيق"</string>
-    <string name="back_to_reader">"العودة إلى القراءة"</string>
     <string name="very_slow">"بطيئة جدًا"</string>
     <string name="slow">"بطيئة"</string>
     <string name="medium">"متوسطة"</string>
@@ -32,14 +31,13 @@
     <string name="reader_label">"%1$s، الصفحة %2$d، %3$s"</string>
     <string name="menu_label">"القائمة، %1$s"</string>
     <string name="surah_label">"فهرس السور، %1$d، %2$s"</string>
-    <string name="setting_label">"%1$s، موضع العرض %2$d، السرعة %3$s"</string>
-    <string name="language_label">"%1$s، %2$s"</string>
+    <string name="item_value">"%1$s، %2$s"</string>
     <string name="selected_language">"%1$s ✓"</string>
     <string name="page_number">"الصفحة %1$d"</string>
     <string name="reader_menu">"قائمة القراءة"</string>
     <string name="index_count">"%1$d / %2$d"</string>
     <string name="index_name">"%1$d  %2$s"</string>
-    <string name="height_speed">"ارتفاع العرض %1$s · السرعة %2$s"</string>
+    <string name="display_height">"ارتفاع العرض %1$d"</string>
     <string name="browse_hint">"اسحب للتنقل · انقر للاختيار"</string>
     <string name="menu_hint">"انقر للاختيار · انقر مرتين للخروج"</string>
     <string name="mic_loading">"الميكروفون يعمل · جارٍ تحميل نموذج التعرّف…"</string>

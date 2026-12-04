@@ -18,6 +18,7 @@ public final class ReaderActivity extends Activity {
     MENU,
     SURAHS,
     SETTINGS,
+    DISPLAY,
     LANGUAGE
   }
 
@@ -38,20 +39,17 @@ public final class ReaderActivity extends Activity {
   }
 
   private static final int[] MENU = {
-    R.string.find_recitation,
+    R.string.open_quran,
     R.string.surahs,
     R.string.silent_scroll,
-    R.string.read_manually,
     R.string.settings,
     R.string.full_page
   };
   private static final int[] SETTINGS = {
-    R.string.move_up,
-    R.string.center_display,
-    R.string.move_down,
-    R.string.reading_speed,
-    R.string.app_language,
-    R.string.back_to_reader
+    R.string.display, R.string.reading_speed, R.string.app_language
+  };
+  private static final int[] DISPLAY = {
+    R.string.move_up, R.string.center_display, R.string.move_down
   };
   private static final int[] SECONDS = {12, 8, 5, 3};
   private static final int[] SPEED = {
@@ -67,7 +65,15 @@ public final class ReaderActivity extends Activity {
   private Hud hud;
   private Screen screen = Screen.READER;
   private Mode mode = Mode.READY;
-  private int page, menu, surah = 1, setting, height, speed, preferredSurah, generation;
+  private int page,
+      menu,
+      surah = 1,
+      setting,
+      displayChoice,
+      height,
+      speed,
+      preferredSurah,
+      generation;
   private volatile int lock = -1;
   private float offset;
   private String status;
@@ -334,8 +340,8 @@ public final class ReaderActivity extends Activity {
       case MENU -> {
         switch (menu) {
           case 0 -> {
+            mode = Mode.MANUAL;
             screen = Screen.READER;
-            listen();
           }
           case 1 -> {
             surah = displayedSurah();
@@ -343,14 +349,10 @@ public final class ReaderActivity extends Activity {
           }
           case 2 -> silent();
           case 3 -> {
-            mode = Mode.MANUAL;
-            screen = Screen.READER;
-          }
-          case 4 -> {
             screen = Screen.SETTINGS;
             setting = 0;
           }
-          case 5 -> {
+          case 4 -> {
             screen = Screen.READER;
             mode = Mode.OVERVIEW;
           }
@@ -371,15 +373,24 @@ public final class ReaderActivity extends Activity {
         screen = Screen.SETTINGS;
       }
       case SETTINGS -> {
-        if (setting == 0) height = Math.max(-5, height - 1);
-        if (setting == 1) height = 0;
-        if (setting == 2) height = Math.min(5, height + 1);
-        if (setting == 3) speed = (speed + 1) % SPEED.length;
-        if (SETTINGS[setting] == R.string.app_language) {
+        if (SETTINGS[setting] == R.string.display) {
+          screen = Screen.DISPLAY;
+          displayChoice = 0;
+        } else if (SETTINGS[setting] == R.string.reading_speed) {
+          speed = (speed + 1) % SPEED.length;
+          save();
+        } else {
           languageChoice = arabic ? 0 : 1;
           screen = Screen.LANGUAGE;
         }
-        if (SETTINGS[setting] == R.string.back_to_reader) screen = Screen.READER;
+      }
+      case DISPLAY -> {
+        height =
+            switch (displayChoice) {
+              case 0 -> Math.max(-5, height - 1);
+              case 1 -> 0;
+              default -> Math.min(5, height + 1);
+            };
         save();
       }
     }
@@ -393,6 +404,7 @@ public final class ReaderActivity extends Activity {
       case SURAHS -> surah = 1 + Math.floorMod(surah - 1 + direction, 114);
       case LANGUAGE -> languageChoice = Math.floorMod(languageChoice + direction, LANGUAGES.length);
       case SETTINGS -> setting = Math.floorMod(setting + direction, SETTINGS.length);
+      case DISPLAY -> displayChoice = Math.floorMod(displayChoice + direction, DISPLAY.length);
       case MENU -> menu = Math.floorMod(menu + direction, MENU.length);
       case READER -> {
         if (mode == Mode.SILENT || mode == Mode.PAUSED) {
@@ -426,10 +438,10 @@ public final class ReaderActivity extends Activity {
   @Override
   public void onBackPressed() {
     lastSwipeDirection = 0;
+    hud.pendingTap = PendingTap.NONE;
     if (screen == Screen.MENU) {
-      hud.pendingTap = PendingTap.NONE;
       finishAndRemoveTask();
-    } else if (screen == Screen.LANGUAGE) {
+    } else if (screen == Screen.DISPLAY || screen == Screen.LANGUAGE) {
       screen = Screen.SETTINGS;
       refresh();
     } else if (screen == Screen.READER && book == null) super.onBackPressed();
@@ -503,19 +515,14 @@ public final class ReaderActivity extends Activity {
               case MENU -> ui.getString(R.string.menu_label, ui.getString(MENU[menu]));
               case SURAHS -> ui.getString(R.string.surah_label, surah, surahName(surah));
               case SETTINGS ->
-                  SETTINGS[setting] == R.string.app_language
-                      ? ui.getString(
-                          R.string.language_label,
-                          ui.getString(R.string.app_language),
-                          LANGUAGES[arabic ? 0 : 1])
-                      : ui.getString(
-                          R.string.setting_label,
-                          ui.getString(SETTINGS[setting]),
-                          height,
-                          ui.getString(SPEED[speed]));
+                  ui.getString(
+                      R.string.item_value, ui.getString(SETTINGS[setting]), settingValue());
+              case DISPLAY ->
+                  ui.getString(
+                      R.string.item_value, ui.getString(DISPLAY[displayChoice]), displayHeight());
               case LANGUAGE ->
                   ui.getString(
-                      R.string.language_label,
+                      R.string.item_value,
                       ui.getString(R.string.app_language),
                       languageRow(languageChoice));
             };
@@ -527,6 +534,16 @@ public final class ReaderActivity extends Activity {
     return index == (arabic ? 0 : 1)
         ? ui.getString(R.string.selected_language, LANGUAGES[index])
         : LANGUAGES[index];
+  }
+
+  private String displayHeight() {
+    return ui.getString(R.string.display_height, height);
+  }
+
+  private String settingValue() {
+    if (SETTINGS[setting] == R.string.display) return displayHeight();
+    if (SETTINGS[setting] == R.string.reading_speed) return ui.getString(SPEED[speed]);
+    return LANGUAGES[arabic ? 0 : 1];
   }
 
   private int displayedSurah() {
@@ -595,7 +612,7 @@ public final class ReaderActivity extends Activity {
               public boolean onSingleTapUp(android.view.MotionEvent e) {
                 float dx = e.getX() - downX, dy = e.getY() - downY;
                 if (Math.max(Math.abs(dx), Math.abs(dy)) < getWidth() * .055f) {
-                  if (screen == Screen.MENU) {
+                  if (screen != Screen.READER && screen != Screen.SURAHS) {
                     pendingTap = PendingTap.MENU_SELECTION;
                   } else if (screen == Screen.READER && mode == Mode.PAUSED) {
                     pendingTap = PendingTap.RESUME_SCROLL;
@@ -751,6 +768,11 @@ public final class ReaderActivity extends Activity {
           current = setting;
           count = SETTINGS.length;
         }
+        case DISPLAY -> {
+          title = R.string.display;
+          current = displayChoice;
+          count = DISPLAY.length;
+        }
         case LANGUAGE -> {
           title = R.string.app_language;
           current = languageChoice;
@@ -780,6 +802,7 @@ public final class ReaderActivity extends Activity {
               case SURAHS -> ui.getString(R.string.index_name, i + 1, surahName(i + 1));
               case LANGUAGE -> languageRow(i);
               case SETTINGS -> ui.getString(SETTINGS[i]);
+              case DISPLAY -> ui.getString(DISPLAY[i]);
               default -> ui.getString(MENU[i]);
             };
         int col = i == current ? bright : quiet;
@@ -795,15 +818,9 @@ public final class ReaderActivity extends Activity {
         }
       }
       String hint;
-      if (settings && SETTINGS[setting] == R.string.app_language) hint = LANGUAGES[arabic ? 0 : 1];
-      else if (settings) {
-        String position =
-            String.format(
-                ui.getResources().getConfiguration().getLocales().get(0),
-                height > 0 ? "%+d" : "%d",
-                height);
-        hint = ui.getString(R.string.height_speed, position, ui.getString(SPEED[speed]));
-      } else hint = ui.getString(screen == Screen.MENU ? R.string.menu_hint : R.string.browse_hint);
+      if (settings) hint = settingValue();
+      else if (screen == Screen.DISPLAY) hint = displayHeight();
+      else hint = ui.getString(screen == Screen.MENU ? R.string.menu_hint : R.string.browse_hint);
       label(c, hint, 240, 474, 20, quiet, Paint.Align.CENTER);
     }
   }

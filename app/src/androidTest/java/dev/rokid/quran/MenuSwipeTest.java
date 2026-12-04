@@ -48,7 +48,7 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
           key(t, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
           key(t + 15, KeyEvent.KEYCODE_DPAD_DOWN, 0);
           key(t + 35, KeyEvent.KEYCODE_DPAD_RIGHT, 1);
-          assertEquals("Menu, Find my recitation", label());
+          assertEquals("Menu, Open Quran", label());
           key(t + 300, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
           key(t + 320, KeyEvent.KEYCODE_DPAD_DOWN, 0);
           assertEquals("Menu, Surahs", label());
@@ -74,12 +74,16 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
           swipe(t + 1460, 40, false);
           assertEquals("Menu, Settings", label());
           key(t + 1510, KeyEvent.KEYCODE_ENTER, 0);
+          assertTrue(label(), label().startsWith("Display,"));
+          hud.performClick();
           assertTrue(label(), label().startsWith("Move up,"));
           swipe(t + 1600, 450, true);
           assertTrue(label(), label().startsWith("Center display,"));
           key(t + 2400, KeyEvent.KEYCODE_DPAD_LEFT, 0);
           key(t + 2415, KeyEvent.KEYCODE_DPAD_UP, 0);
           assertTrue(label(), label().startsWith("Move up,"));
+          reader.onBackPressed();
+          assertTrue(label(), label().startsWith("Display,"));
           reader.onBackPressed();
           key(t + 2800, KeyEvent.KEYCODE_DPAD_RIGHT, 0);
           touch(t + 2900, t + 2900, MotionEvent.ACTION_DOWN, 230);
@@ -96,9 +100,9 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
         () -> {
           reader.onBackPressed();
           long t = SystemClock.uptimeMillis();
-          for (int i = 0; i < 4; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
+          for (int i = 0; i < 3; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
           hud.performClick();
-          for (int i = 0; i < 4; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
+          for (int i = 0; i < 2; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
           assertEquals("App language, English", label());
           hud.performClick();
           swipe(t + 100, 45, false);
@@ -173,7 +177,7 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
     fingerTap(t);
     assertTrue(label(), label().contains("Paused"));
     fingerTap(t + 100);
-    assertEquals("Menu, Find my recitation", label());
+    assertEquals("Menu, Open Quran", label());
     assertFalse(reader.isFinishing());
   }
 
