@@ -9,6 +9,11 @@ import java.util.*;
 final class Mushaf {
   record Word(int surah, int ayah, int page, float y, String text) {}
 
+  record PrintedLine(int firstWord, int page, int topPx, int bottomPx) {}
+
+  final ArrayList<PrintedLine> lines = new ArrayList<>(9000);
+  private final int[] lineStarts;
+
   final ArrayList<Word> words = new ArrayList<>(80000);
   final HashMap<String, ArrayList<Integer>> occurrences = new HashMap<>();
   final String[] names = new String[115], arabic = new String[115];
@@ -45,6 +50,19 @@ final class Mushaf {
         if (!key.isEmpty()) occurrences.computeIfAbsent(key, k -> new ArrayList<>()).add(i);
       }
     }
+    try (BufferedReader r = reader(assets, "lines.tsv")) {
+      for (String row; (row = r.readLine()) != null; ) {
+        String[] fields = row.split("\t");
+        int first = Integer.parseInt(fields[0]);
+        lines.add(
+            new PrintedLine(
+                first,
+                words.get(first).page,
+                Integer.parseInt(fields[1]),
+                Integer.parseInt(fields[2])));
+      }
+    }
+    lineStarts = lines.stream().mapToInt(PrintedLine::firstWord).toArray();
   }
 
   private static BufferedReader reader(AssetManager a, String name) throws IOException {
@@ -83,31 +101,9 @@ final class Mushaf {
     return word.page < 604 && position + 1 == pageFirst[word.page + 1];
   }
 
-  float voiceOffset(int position) {
-    Word word = words.get(position);
-    int first = position, last = position;
-    while (first > pageFirst[word.page] && sameAyah(words.get(first - 1), word)) first--;
-    while (last + 1 < words.size()
-        && words.get(last + 1).page == word.page
-        && sameAyah(words.get(last + 1), word)) last++;
-    float start = words.get(first).y, end = words.get(last).y;
-    // Hold the opening at the top. Near the bottom, leave room to read onto the next page.
-    float lineHeight = 1f / 15;
-    if (first == pageFirst[word.page]) {
-      float lastVisibleLine = top[word.page] + WINDOW - lineHeight / 2;
-      // If the opening ayah continues below the window, reveal its next line
-      // while the reciter can still see the current one.
-      if (word.y <= lastVisibleLine
-          && (end <= lastVisibleLine || word.y == start || word.y + lineHeight <= lastVisibleLine))
-        return top[word.page];
-    }
-    if (word.page < 604 && word.y >= bottom[word.page] + WINDOW * .45f)
-      return Math.max(top[word.page], word.y - .055f);
-    if ((last + 1 == words.size() || words.get(last + 1).page != word.page)
-        && word.y - lineHeight / 2 >= bottom[word.page]) return bottom[word.page];
-    boolean fits = end - start + lineHeight <= WINDOW;
-    float offset = (fits ? (start + end) / 2 : word.y) - WINDOW * .4f;
-    return clamp(word.page, fits ? Math.min(offset, start - lineHeight / 2) : offset);
+  int lineAt(int word) {
+    int index = Arrays.binarySearch(lineStarts, word);
+    return index >= 0 ? index : -index - 2;
   }
 
   private static boolean sameAyah(Word a, Word b) {
@@ -124,7 +120,7 @@ final class Mushaf {
     return s;
   }
 
-  private static List<String> queryWords(String transcript) {
+  static List<String> queryWords(String transcript) {
     List<String> query = new ArrayList<>();
     for (String raw : transcript.split("\\s+")) {
       String s = normalize(raw);
@@ -133,9 +129,18 @@ final class Mushaf {
     return query;
   }
 
-  // Search the whole book only for the first match in a microphone session.
   int locate(String transcript, int previous) {
-    List<String> query = queryWords(transcript);
+    return locate(queryWords(transcript), previous, 0);
+  }
+
+  int locate(List<String> query, int previous, int page) {
+    int low = page > 0 ? pageFirst[page] : 0;
+    int high = page > 0 && page < 604 ? pageFirst[page + 1] - 1 : words.size() - 1;
+    if (previous >= 0) {
+      int line = lineAt(previous);
+      low = lineStarts[line];
+      high = line + 3 < lineStarts.length ? lineStarts[line + 3] - 1 : words.size() - 1;
+    }
     int count = query.size();
     // A separately recited final word is sufficient only after its immediate predecessor.
     if (count == 1
@@ -145,26 +150,32 @@ final class Mushaf {
         && words.get(previous + 1).text.equals(query.get(0))) return previous + 1;
     if (count < 2) return -1;
     int length = Math.min(count, 12), first = count - length;
-    HashSet<Integer> starts = new HashSet<>();
-    int limit = previous < 0 ? words.size() - 1 : Math.min(words.size() - 1, previous + 24);
-    if (previous >= 0) {
-      // Include the preceding words as acoustic context, but only advance along this passage.
-      for (int i = Math.max(0, previous - length - 1); i <= limit; i++) starts.add(i);
-    } else {
+    int required = (2 * length + 2) / 3;
+    // A bounded search visits consecutive word positions directly, without a posting-list lookup.
+    Iterator<Integer> starts;
+    if (previous < 0 && page == 0) {
+      Set<Integer> candidates = new HashSet<>();
       for (int j = 0; j < length; j++) {
         List<Integer> hits = occurrences.get(query.get(first + j));
         if (hits == null || hits.size() > 8000) continue;
-        for (int hit : hits) for (int drift = -1; drift <= 1; drift++) starts.add(hit - j + drift);
+        for (int hit : hits)
+          for (int drift = -1; drift <= 1; drift++) candidates.add(hit - j + drift);
       }
+      starts = candidates.iterator();
+    } else {
+      starts = java.util.stream.IntStream.rangeClosed(low, high).iterator();
     }
     int best = 0, second = 0, bestEnd = -1;
     int clippedAlternative = 0;
     HashMap<Integer, Integer> byEnd = new HashMap<>();
-    for (int start : starts) {
-      if (start < 0 || start >= words.size()) continue;
+    while (starts.hasNext()) {
+      int start = starts.next();
+      if (start < low || start > high) continue;
       int wi = start, matched = 0, score = 0, last = -1, letters = 0;
       int contiguous = 0, lastRun = 0, lastQuery = -1, exact = 0;
-      for (int j = first; j < count && wi < words.size(); j++) {
+      for (int j = first; j < count && wi <= high; j++) {
+        // Stop scoring as soon as even matching all remaining words cannot qualify.
+        if (matched + count - j < required) break;
         String q = query.get(j);
         String printed = words.get(wi).text;
         // At cold start the apparent final word may only be the beginning of a
@@ -173,7 +184,7 @@ final class Mushaf {
         if (previous < 0
             && remaining <= 1
             && exact > 0
-            && (matched + 1) * 3 >= length * 2
+            && matched + 1 >= required
             && q.length() >= 2
             && printed.length() > q.length()
             && printed.startsWith(q)) {
@@ -187,7 +198,7 @@ final class Mushaf {
                 && q.endsWith(printed);
         if (!addedWaw && !printed.equals(q)) {
           contiguous = 0;
-          if (wi + 1 < words.size() && words.get(wi + 1).text.equals(q)) {
+          if (wi < high && words.get(wi + 1).text.equals(q)) {
             wi++;
             score--;
           } else if (j + 1 < count && words.get(wi).text.equals(query.get(j + 1))) {
@@ -208,29 +219,23 @@ final class Mushaf {
         matched++;
         last = wi++;
       }
-      if (exact < 2 || letters < 7 || matched * 3 < length * 2 || last < 0) continue;
+      if (exact < 2 || letters < 7 || matched < required || last < 0) continue;
       if (previous >= 0) {
-        if (last < previous || last > limit) continue;
         int trailing = count - 1 - lastQuery;
         if (trailing > 0) {
           // Credit the last complete word. A rolling window often ends mid-word or in a repeat.
           boolean clipped =
               trailing == 1
-                  && last + 1 < words.size()
+                  && last < high
                   && words.get(last + 1).text.startsWith(query.get(count - 1));
           if (trailing > 2 || (!clipped && lastRun < 3)) continue;
         }
         // Skipping missed words requires more evidence than continuing the next words in order.
-        if (last - lastRun + 1 > previous + 1 && lastRun < 3) continue;
-        int surah = words.get(previous).surah;
-        if (words.get(last).surah != surah) {
-          if (words.get(last).surah != surah + 1) continue;
-          int runStart = last - lastRun + 1;
-          if (runStart > previous + 1
-              && !(words.get(last).page == words.get(previous).page + 1
-                  && runStart <= firstWord[surah + 1] + 2
-                  && lastRun >= 3)) continue;
-        }
+        if (last - lastRun + 1 > previous + 1
+            && lastRun < 3
+            && !(exact == length && !sameAyah(words.get(last), words.get(previous)))) continue;
+        // Rolling windows may end on a clipped repeat. Require a complete ending to rewind.
+        if (last < previous && (trailing > 0 || lastRun < 2)) continue;
       }
       byEnd.merge(last, score, Math::max);
     }
@@ -240,7 +245,7 @@ final class Mushaf {
         bestEnd = e.getKey();
       }
     }
-    if (bestEnd < 0) return continueFromAnchor(query, previous);
+    if (bestEnd < 0) return continueFromAnchor(query, previous, low, high);
     for (Map.Entry<Integer, Integer> e : byEnd.entrySet()) {
       // Adjacent words in the same ayah are a single passage.
       if (Math.abs(e.getKey() - bestEnd) <= 2
@@ -249,24 +254,24 @@ final class Mushaf {
       second = Math.max(second, e.getValue());
     }
     int accepted = best >= 8 && best - Math.max(second, clippedAlternative) >= 3 ? bestEnd : -1;
-    if (accepted > previous) return accepted;
-    return Math.max(accepted, continueFromAnchor(query, previous));
+    if (accepted >= 0 && accepted != previous) return accepted;
+    return Math.max(accepted, continueFromAnchor(query, previous, low, high));
   }
 
   // A decoder loop or clipped word can spoil the end of an otherwise correct window.
   // Only credit an exact run that connects directly to the last accepted word.
-  private int continueFromAnchor(List<String> query, int previous) {
+  private int continueFromAnchor(List<String> query, int previous, int low, int high) {
     if (previous < 0) return -1;
     int best = -1;
-    for (int anchor = previous; anchor <= previous + 1 && anchor < words.size(); anchor++) {
+    for (int anchor = previous; anchor <= previous + 1 && anchor <= high; anchor++) {
       for (int j = 0; j < query.size(); j++) {
         if (!words.get(anchor).text.equals(query.get(j))) continue;
         int left = 0, right = 1;
         while (left < j
-            && left < anchor
+            && anchor - left > low
             && words.get(anchor - left - 1).text.equals(query.get(j - left - 1))) left++;
         while (j + right < query.size()
-            && anchor + right < words.size()
+            && anchor + right <= high
             && words.get(anchor + right).text.equals(query.get(j + right))) right++;
         int end = anchor + right - 1;
         if (left + right >= 3 && end > previous) best = Math.max(best, end);

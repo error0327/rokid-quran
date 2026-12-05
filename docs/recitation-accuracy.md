@@ -1,5 +1,20 @@
 # Microphone playback checks
 
+## Three-line tracking in 0.1.22
+
+The 0.1.21 implementation at `5227acc` searched the whole Quran until it acquired a position. Its follow-up search accepted positions up to 24 words ahead and used preceding words as acoustic context. Version 0.1.22 searches a manually selected page at startup. After acquisition it searches the current printed line and the next two printed lines.
+
+The same API 35 x86-64 emulator played each recording twice per version and starting mode, paced at its original speed through the production capture buffer. Timing began at the start of playback with the offline recognizer ready. The first-match column measures time until the correct ayah appeared. Follow-up delay measures time from the next ayah's audio-file boundary to its first correct display. Values are medians in seconds. All expected ayahs appeared in order in all 16 runs.
+
+| Recording | Start mode | First match 0.1.21 → 0.1.22 | Follow-up delay 0.1.21 → 0.1.22 |
+|---|---|---:|---:|
+| Alafasy 2:16–17 | Selected page 3 | 8.90 → 5.12 | 3.24 → 2.77 |
+| Alafasy 2:16–17 | Open mic | 10.40 → 8.39 | 3.31 → 3.19 |
+| Al-Muaiqly 112:1–4 | Selected page 604 | 2.20 → 2.12 | 2.23 → 2.32 |
+| Al-Muaiqly 112:1–4 | Open mic | 2.27 → 2.24 | 2.32 → 2.42 |
+
+The opening of 2:16 is shared with 2:175 on another page. A page selection can resolve those words before the reciter reaches the distinctive ending. The small Al-Ikhlas timing differences varied between runs. These emulator measurements exclude microphone setup and model load. Glasses timing remains unmeasured.
+
 ## Method
 
 The test starts the reader, taps its microphone control, waits for the ready indicator, and streams 16 kHz mono recordings into the Android emulator's virtual microphone in recitation order. Audio follows the same `AudioRecord`, speech detector, offline recognizer, matcher and scrolling code as a live session. The test APK samples the accepted word and HUD at 50 ms intervals. Each passage starts with an unrestricted search over the whole Quran. Seven seconds after playback are allowed for the final result.

@@ -81,14 +81,60 @@ public final class ReaderTests extends InstrumentationTestCase {
     assertTrue(corpus.words.get(longAyah).y() > .5f);
   }
 
-  public void testVoiceCenterAndPrintedPageBoundaries() throws Exception {
+  public void testSelectedPageAndThreePrintedLines() throws Exception {
     Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
-    int last = book.pageFirst[4] - 1; // Al-Baqarah 2:16 occupies two lines on page 3.
-    int first = last - 10;
-    for (int i = first; i < last; i++) {
-      assertTrue(book.voiceOffset(i) > book.bottom[3] + Mushaf.PAGE_GAP);
-      assertFalse(book.turnsPageAfter(i));
-    }
+    RecitationSearch search = new RecitationSearch(book, 48); // The whole page is 2:282.
+    assertEquals(-1, search.heard("قل هو الله أحد", 0, 1200));
+    assertEquals(-1, search.heard("قل هو الله أحد", 32000, 33400));
+    int page = book.pageFirst[48], line = book.lineAt(page);
+    int first = search.heard("إذا تداينتم بدين إلى أجل", 34000, 35000);
+    assertEquals(page + 7, first);
+    assertEquals(page + 8, book.lines.get(line + 1).firstWord() - 1);
+    int fourth = book.lines.get(line + 3).firstWord();
+    assertEquals(-1, search.heard(phrase(book, fourth, 5), 36100, 37400));
+    int third = book.lines.get(line + 2).firstWord();
+    assertEquals(third + 5, search.heard(phrase(book, third + 2, 4), 38000, 39000));
+    assertEquals(third + 2, search.heard(phrase(book, third, 3), 39100, 40000));
+    int second = book.lines.get(line + 1).firstWord();
+    assertEquals(-1, search.heard(phrase(book, second, 4), 41000, 42000));
+    assertEquals(fourth + 4, search.heard(phrase(book, fourth, 5), 43000, 44500));
+  }
+
+  private static String phrase(Mushaf book, int start, int count) {
+    java.util.StringJoiner words = new java.util.StringJoiner(" ");
+    for (int i = start; i < start + count; i++) words.add(book.words.get(i).text());
+    return words.toString();
+  }
+
+  public void testPrayerPauseUsesCapturedRecitationTime() throws Exception {
+    Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
+    RecitationSearch search = new RecitationSearch(book, 604);
+    int place = search.heard("قل هو الله أحد", 0, 1000);
+    assertEquals(112, book.words.get(place).surah());
+    assertEquals(-1, search.heard("اللَّهُ أَكْبَرُ", 12000, 13000));
+    assertEquals(-1, search.heard("سَمِعَ اللَّهُ لِمَنْ حَمِدَهُ", 21000, 22100));
+    assertEquals(-1, search.heard("إياك نعبد وإياك نستعين", 25999, 26900));
+    assertEquals(place, search.position());
+    assertEquals(-1, search.heard("الله أكبر الله أكبر", 29000, 30000));
+    int resumed = search.heard("الله أكبر إياك نعبد وإياك نستعين", 31000, 32300);
+    assertEquals(1, book.words.get(resumed).surah());
+    assertEquals(-1, search.heard("قل هو الله أحد", 32400, 33500));
+    // Exactly 25 seconds after the last recitation, with an intervening movement phrase.
+    assertEquals(-1, search.heard("سمع الله لمن حمده", 54000, 56000));
+    assertEquals(place, search.heard("قل هو الله أحد", 57300, 58000));
+    for (int ms = 58100; ms < 90000; ms += 500)
+      assertEquals(-1, search.heard("إياك نعبد وإياك نستعين", ms, ms + 480));
+    assertEquals(place, search.position());
+
+    RecitationSearch verse = new RecitationSearch(book, 0);
+    int inside = verse.heard("ورضوان من الله أكبر", 0, 2000);
+    assertEquals(9, book.words.get(inside).surah());
+    assertEquals(72, book.words.get(inside).ayah());
+  }
+
+  public void testPrintedLinesAndPageBoundaries() throws Exception {
+    Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
+    int last = book.pageFirst[4] - 1;
     assertTrue(book.turnsPageAfter(last));
     assertEquals(last - 1, book.locate("فما ربحت تجارتهم وما كانوا", -1));
     assertEquals(last, book.locate("مهتدين", last - 1));
@@ -100,23 +146,20 @@ public final class ReaderTests extends InstrumentationTestCase {
         last + 11,
         book.locate("فلما أضاءت ما حوله ذهب الله فلما أضاءت ما حوله ذهب الله فلما أ", last + 5));
     assertEquals(-1, book.locate("قل هو الله أحد", last - 2));
-    int longAyah = book.pageFirst[48] + 64; // A middle line of the page-long ayah 2:282.
-    int fourthLine = book.pageFirst[48] + 27;
-    assertTrue(book.voiceOffset(fourthLine) > book.top[48]);
-    assertTrue(
-        book.words.get(book.pageFirst[48] + 34).y() < book.voiceOffset(fourthLine) + Mushaf.WINDOW);
-    assertEquals(
-        book.words.get(longAyah).y(), book.voiceOffset(longAyah) + Mushaf.WINDOW * .4f, .0001f);
-    assertFalse(book.turnsPageAfter(book.words.size() - 1));
-    for (int p = 1; p <= 604; p++) {
-      int end = p == 604 ? book.words.size() : book.pageFirst[p + 1];
-      assertEquals(
-          "Opening of page " + p, book.top[p], book.voiceOffset(book.pageFirst[p]), .0001f);
-      if (p == 604) assertEquals(book.bottom[p], book.voiceOffset(end - 1), .0001f);
-      else
-        assertTrue(
-            "Next page visible from page " + p,
-            book.voiceOffset(end - 1) > book.bottom[p] + Mushaf.PAGE_GAP);
+    assertEquals(15, book.lineAt(book.pageFirst[49]) - book.lineAt(book.pageFirst[48]));
+    assertEquals(0, book.lineAt(0));
+    assertEquals(book.lines.size() - 1, book.lineAt(book.words.size() - 1));
+    for (int page = 1; page <= 604; page++) {
+      int start = book.pageFirst[page], line = book.lineAt(start);
+      assertEquals(start, book.lines.get(line).firstWord());
+      int end = page < 604 ? book.pageFirst[page + 1] : book.words.size();
+      assertEquals(page, book.lines.get(book.lineAt(end - 1)).page());
+      int lastBottom = 0;
+      while (line < book.lines.size() && book.lines.get(line).page() == page) {
+        Mushaf.PrintedLine row = book.lines.get(line++);
+        assertTrue(row.topPx() >= lastBottom && row.topPx() < row.bottomPx());
+        lastBottom = row.bottomPx();
+      }
     }
   }
 

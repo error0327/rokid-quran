@@ -102,6 +102,34 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     await("Tap for mic", 1500);
   }
 
+  public void testSelectedPageHoldsThenReacquiresAfterPrayerPause() throws Exception {
+    getInstrumentation().runOnMainSync(activity::onBackPressed);
+    int tab = android.view.KeyEvent.KEYCODE_TAB;
+    getInstrumentation().sendKeyDownUpSync(tab);
+    getInstrumentation().runOnMainSync(() -> hud.performClick());
+    for (int i = 0; i < 114 && !label().startsWith("Surahs, 2,"); i++)
+      getInstrumentation().sendKeyDownUpSync(tab);
+    assertTrue(label(), label().startsWith("Surahs, 2,"));
+    getInstrumentation().runOnMainSync(() -> hud.performClick());
+    for (int i = 0; i < 24 && !label().contains("page 3,"); i++)
+      getInstrumentation().sendKeyDownUpSync(tab);
+    assertTrue(label(), label().contains("page 3,"));
+
+    short[] ikhlas = read(new File(activity.getFilesDir(), "qa-112-1-604.pcm"));
+    short[] baqarah = read(new File(activity.getFilesDir(), "qa-2-6-3.pcm"));
+    int chosen = ikhlas.length + 16000 * 5;
+    int resumed = chosen + baqarah.length + 16000 * 27;
+    short[] audio = new short[resumed + ikhlas.length];
+    System.arraycopy(ikhlas, 0, audio, 0, ikhlas.length);
+    System.arraycopy(baqarah, 0, audio, chosen, baqarah.length);
+    System.arraycopy(ikhlas, 0, audio, resumed, ikhlas.length);
+    play(audio);
+    await("No clear match", 7500);
+    assertTrue(label(), label().contains("page 3,"));
+    await("page 3, Following  ·  2:6", 25000);
+    await("page 604, Following  ·  112:1", 65000);
+  }
+
   public void testQuietRecitationFindsAlIkhlas() throws Exception {
     File file = new File(activity.getFilesDir(), "qa-112-1-604.pcm");
     short[] samples = read(file);
@@ -140,11 +168,17 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     assertTrue(counts, detected[2] < detected[3]);
   }
 
-  public void testLastAyahRecordingTurnsPageWithoutNextAyah() throws Exception {
+  public void testLastPrintedLineKeepsNextPageVisibleDuringSilence() throws Exception {
+    Mushaf book = new Mushaf(activity.getAssets());
     play(read(new File(activity.getFilesDir(), "page-end-002016.pcm")));
-    await("page 4, Continue  ·  2:17", 30000);
+    await("page 3, Following  ·  2:16", 30000);
+    int last = book.pageFirst[4] - 1;
+    long deadline = SystemClock.elapsedRealtime() + 20000;
+    while (lockedWord() != last && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(50);
+    assertEquals(last, lockedWord());
     SystemClock.sleep(1600);
-    assertTrue(label(), label().contains("page 4, Continue  ·  2:17"));
+    assertTrue(label(), label().contains("page 3, Following  ·  2:16"));
+    assertFollowingRows(book, last);
   }
 
   public void testMinshawiReachesLastWordAfterRepeatingPartOfAyah() throws Exception {
@@ -173,33 +207,8 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     play(skipped);
     await("page 3, Following  ·  2:16", 18000);
     SystemClock.sleep(1600);
-    Bitmap frame = hudFrame();
     assertTrue(label(), label().contains("page 3, Following"));
-    Mushaf book = new Mushaf(activity.getAssets());
-    Bitmap next;
-    try (InputStream in = activity.getAssets().open("pages/004.webp")) {
-      next = BitmapFactory.decodeStream(in);
-    }
-    int top = 220 + activity.getSharedPreferences("reader", 0).getInt("height", 0) * 17;
-    float scale = 446f / next.getWidth();
-    int first = Math.round(book.top[4] * next.getHeight());
-    // Look for the printed opening of page 4 below the last lines of page 3.
-    boolean found = false;
-    for (int seam = 24; seam < 174 && !found; seam++) {
-      int ink = 0, hits = 0;
-      for (int y = 2; y < 26; y += 2) {
-        for (int x = 5; x < 440; x++) {
-          if (Color.green(
-                  next.getPixel((int) ((x + .5f) / scale), first + (int) ((y + .5f) / scale)))
-              > 180) {
-            ink++;
-            if (Color.green(frame.getPixel(12 + x, top + seam + y)) > 80) hits++;
-          }
-        }
-      }
-      found = ink > 110 && hits > ink * .8;
-    }
-    assertTrue("Page 4 opening should already be readable alongside page 3", found);
+    assertFollowingRows(new Mushaf(activity.getAssets()), lockedWord());
     getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_LEFT);
     assertTrue(label(), label().contains("page 3, Following"));
     getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
@@ -207,32 +216,107 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     await("page 4, Following  ·  2:17", 40000);
   }
 
-  public void testOpeningAyahStaysAtTopOfPrintedPage() throws Exception {
+  public void testRecitedLineIsSecondWithTwoLinesAhead() throws Exception {
     play(read(new File(activity.getFilesDir(), "qa-2-6-3.pcm")));
     await("page 3, Following  ·  2:6", 20000);
-    SystemClock.sleep(400); // Let a same-page scroll settle before sampling the HUD.
-    Bitmap page;
-    try (InputStream in = activity.getAssets().open("pages/003.webp")) {
-      page = BitmapFactory.decodeStream(in);
-    }
+    int position = lockedWord();
+    assertFollowingRows(new Mushaf(activity.getAssets()), position);
+  }
+
+  public void testFourRowsAtBookEdgesAndInsidePageLongAyah() throws Exception {
     Mushaf book = new Mushaf(activity.getAssets());
-    Bitmap frame = hudFrame();
-    int height = activity.getSharedPreferences("reader", 0).getInt("height", 0);
-    int panelY = 220 + height * 17;
-    float pixelsPerSourcePixel = 446f / page.getWidth();
-    int startY = Math.round(book.top[3] * page.getHeight());
-    int ink = 0, hits = 0;
-    for (int y = 0; y < 170; y += 2) {
-      int sourceY = startY + (int) ((y + .5f) / pixelsPerSourcePixel);
-      for (int x = 2; x < 444; x += 2) {
-        int actual = Color.green(frame.getPixel(12 + x, panelY + y));
-        if (Color.green(page.getPixel((int) ((x + .5f) / pixelsPerSourcePixel), sourceY)) > 180) {
-          ink++;
-          if (actual > 80) hits++;
-        }
-      }
+    play(new short[0]);
+    int middle = book.lines.get(book.lineAt(book.pageFirst[48]) + 7).firstWord();
+    for (int word : new int[] {0, middle, book.words.size() - 1}) {
+      getInstrumentation().runOnMainSync(() -> activity.followAt(word));
+      assertFollowingRows(book, word);
     }
-    assertTrue("Printed ink must align with the top of page 3", ink > 100 && hits > ink * .85);
+  }
+
+  public void testFourRowHudKeepsEmptyPixelsBlackWithFocus() throws Exception {
+    Mushaf book = new Mushaf(activity.getAssets());
+    play(new short[0]);
+    int height = activity.getSharedPreferences("reader", 0).getInt("height", 0);
+    for (boolean touch : new boolean[] {true, false}) {
+      getInstrumentation().setInTouchMode(touch);
+      getInstrumentation()
+          .runOnMainSync(
+              () -> {
+                hud.requestFocus();
+                activity.followAt(book.pageFirst[48] + 30);
+              });
+      SystemClock.sleep(400);
+      assertTrue(hud.isFocused());
+      assertEquals(touch, hud.isInTouchMode());
+      int[] origin = new int[2];
+      getInstrumentation().runOnMainSync(() -> hud.getLocationOnScreen(origin));
+      float scale = Math.min(hud.getWidth() / 480f, hud.getHeight() / 640f);
+      float x = origin[0] + (hud.getWidth() - 480 * scale) / 2;
+      float y = origin[1] + (hud.getHeight() - 640 * scale) / 2 + height * 17 * scale;
+      Bitmap screen = getInstrumentation().getUiAutomation().takeScreenshot();
+      for (int[] point : new int[][] {{5, 270}, {235, 215}}) {
+        assertEquals(
+            Color.BLACK,
+            screen.getPixel(Math.round(x + scale * point[0]), Math.round(y + scale * point[1])));
+      }
+      screen.recycle();
+    }
+    getInstrumentation().runOnMainSync(() -> hud.performClick());
+    await("Tap for mic", 1500);
+  }
+
+  private int lockedWord() throws Exception {
+    java.lang.reflect.Field lock = ReaderActivity.class.getDeclaredField("lock");
+    lock.setAccessible(true);
+    return lock.getInt(activity);
+  }
+
+  private void assertFollowingRows(Mushaf book, int position) throws Exception {
+    Bitmap frame = hudFrame();
+    int panelY = 220 + activity.getSharedPreferences("reader", 0).getInt("height", 0) * 17;
+    int current = book.lineAt(position);
+    for (int row = 0; row < 4; row++) {
+      int index = current - 1 + row;
+      if (index < 0 || index >= book.lines.size()) {
+        for (int y = panelY + row * 48; y < panelY + (row + 1) * 48; y += 2)
+          for (int x = 12; x < 458; x += 2) assertEquals(Color.BLACK, frame.getPixel(x, y));
+        continue;
+      }
+      Mushaf.PrintedLine line = book.lines.get(index);
+      Bitmap page;
+      try (InputStream in =
+          activity
+              .getAssets()
+              .open(String.format(java.util.Locale.ROOT, "pages/%03d.webp", line.page()))) {
+        page = BitmapFactory.decodeStream(in);
+      }
+      float h = line.bottomPx() - line.topPx(), scale = Math.min(446f / page.getWidth(), 48f / h);
+      float left = 235 - page.getWidth() * scale / 2,
+          top = panelY + 48 * row + (48 - h * scale) / 2;
+      int ink = 0, matches = 0;
+      for (int y = (int) Math.ceil(top) + 1; y < top + h * scale - 1; y += 2)
+        for (int x = (int) Math.ceil(left) + 1; x < left + page.getWidth() * scale - 1; x += 2) {
+          if (Color.green(
+                  page.getPixel(
+                      (int) ((x + .5f - left) / scale),
+                      line.topPx() + (int) ((y + .5f - top) / scale)))
+              > 200) {
+            ink++;
+            if (Color.green(frame.getPixel(x, y)) > 70) matches++;
+          }
+        }
+      assertTrue(
+          "Printed text in row "
+              + (row + 1)
+              + " matches page "
+              + line.page()
+              + " ("
+              + matches
+              + "/"
+              + ink
+              + ")",
+          ink > 35 && matches > ink * .80);
+    }
   }
 
   private Bitmap hudFrame() {

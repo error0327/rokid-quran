@@ -1,5 +1,7 @@
 Printed mushaf copyright King Fahd Glorious Quran Printing Complex. Monochrome raster conversion and coordinate indexing from the Quran.ws Hafs archive, revision ed31f95b79413be19ed42d7cc6cc5c4b61751cfd. Quran.ws metadata is CC BY 4.0. See included NOTICE and LICENSE.
 https://github.com/quran-ws/quran-svg
+Printed line numbers and boundaries derived from Quran.ws Quran SVG Elements v1.0.0, Hafs KFGQPC edition. The four-row reader crops the original bundled monochrome page images.
+https://github.com/quran-ws/quran-svg-elements/releases/tag/v1.0.0
 Word locations from Quran.com, via zonetecde/mushaf-layout revision 3006b52dda1e8be4272c59b3b4174b415d5c5943. Chapter names supplied by Quran.com.
 https://github.com/zonetecde/mushaf-layout
 Whisper Base by OpenAI. Quran fine-tuning by Tarteel AI. GGML Q5_1 conversion by Bilel Moussaoui. Weights distributed under Apache License 2.0.

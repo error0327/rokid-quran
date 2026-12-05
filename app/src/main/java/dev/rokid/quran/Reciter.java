@@ -23,7 +23,7 @@ final class Reciter {
   interface Listener {
     void status(String message);
 
-    boolean heard(String text);
+    boolean heard(String text, long voiceStartMs, long voiceEndMs);
 
     void error(String message);
   }
@@ -42,7 +42,7 @@ final class Reciter {
   private volatile int pickupChannels = -1;
   private volatile boolean stopped;
   private long handle, written, voiced;
-  private long captured, lastVoiceFrame;
+  private long captured, lastVoiceFrame, pendingVoiceStart = -1;
   private int available;
   private double noiseRms = -1;
   private boolean hasSignal;
@@ -101,6 +101,7 @@ final class Reciter {
       int searches = 0;
       while (!stopped) {
         short[] samples;
+        long voiceStartMs, voiceEndMs;
         // A fast opening ayah can finish between two global searches. Retry
         // promptly at first, then use the normal cadence for ambiguous speech.
         int interval = following ? RATE / 2 : (searches < 4 ? RATE * 3 / 4 : RATE * 3 / 2);
@@ -127,13 +128,16 @@ final class Reciter {
           System.arraycopy(ring, 0, samples, n, length - n);
           last = written;
           lastVoice = voiced;
+          voiceEndMs = lastVoiceFrame * 1000 / RATE;
+          voiceStartMs = pendingVoiceStart < 0 ? voiceEndMs : pendingVoiceStart * 1000 / RATE;
+          pendingVoiceStart = -1;
           if (written - voiced >= RATE / 2) flushedVoice = voiced;
         }
         events.status(micStatus(R.string.mic_matching));
         liftQuietAudio(samples);
         String transcript = decode(local, samples);
         searches++;
-        if (!stopped && events.heard(transcript)) following = true;
+        if (!stopped && events.heard(transcript, voiceStartMs, voiceEndMs)) following = true;
       }
     } catch (Exception | LinkageError e) {
       if (!stopped)
@@ -367,13 +371,17 @@ final class Reciter {
       if (rms > 1) hasSignal = true;
       // Keep the end of a phrase available while the model starts or is busy.
       // A fresh phrase after a pause should not inherit words from the last one.
-      if (sound && captured - lastVoiceFrame > RATE * 2L) available = 0;
+      if (sound && captured - lastVoiceFrame > RATE * 2L) {
+        available = 0;
+        pendingVoiceStart = -1;
+      }
       if (!sound && available >= RATE * 2 && written - voiced >= RATE) return;
       for (int i = 0; i < n; i++) {
         ring[(int) (written++ % ring.length)] = block[i];
       }
       available = Math.min(ring.length, available + n);
       if (sound) {
+        if (pendingVoiceStart < 0) pendingVoiceStart = captured - n;
         voiced = written;
         lastVoiceFrame = captured;
       }
