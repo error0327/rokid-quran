@@ -744,6 +744,7 @@ public final class ReaderActivity extends Activity {
   private final class Hud extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint meter = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final float[] waveform = new float[Reciter.WAVEFORM_BARS];
     private final int bright = Color.rgb(138, 255, 137), quiet = Color.rgb(103, 208, 113);
     private final LightingColorFilter green = new LightingColorFilter(bright, 0);
     private float downX, downY;
@@ -845,6 +846,12 @@ public final class ReaderActivity extends Activity {
 
     private void label(
         Canvas c, String s, float x, float y, int size, int color, Paint.Align align) {
+      float span = align == Paint.Align.CENTER ? 445 : align == Paint.Align.RIGHT ? 285 : 420;
+      label(c, s, x, y, size, color, align, span);
+    }
+
+    private void label(
+        Canvas c, String s, float x, float y, int size, int color, Paint.Align align, float span) {
       paint.setColor(color);
       paint.setTextSize(size);
       Paint.Align textAlign = align;
@@ -854,7 +861,6 @@ public final class ReaderActivity extends Activity {
       }
       paint.setTextAlign(textAlign);
       paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-      float span = (align == Paint.Align.CENTER ? 445 : align == Paint.Align.RIGHT ? 285 : 420);
       if (paint.measureText(s) > span) paint.setTextSize(size * span / paint.measureText(s));
       c.drawText(s, x, y, paint);
     }
@@ -923,7 +929,7 @@ public final class ReaderActivity extends Activity {
       drawPageHeader(c, displayedSurah(), 18, 191, 21);
       if (followedLine >= 0) {
         drawFollowingLines(c);
-        label(c, footer(), 18, 458, 19, quiet, Paint.Align.LEFT);
+        drawReaderFooter(c, 458);
         return;
       }
       float extraHeight = 0;
@@ -976,7 +982,26 @@ public final class ReaderActivity extends Activity {
         float mark = Math.max(0, Math.min(1 - Mushaf.WINDOW, offset)) * destHeight;
         c.drawRect(466, 220 + mark, 469, 220 + mark + destHeight * Mushaf.WINDOW, paint);
       }
-      label(c, footer(), 18, 458 + extraHeight, 19, quiet, Paint.Align.LEFT);
+      drawReaderFooter(c, 458 + extraHeight);
+    }
+
+    private void drawReaderFooter(Canvas c, float baseline) {
+      if (mode != Mode.LISTEN || reciter == null) {
+        label(c, footer(), 18, baseline, 19, quiet, Paint.Align.LEFT);
+        return;
+      }
+      int width = waveform.length * 3;
+      label(c, footer(), 18, baseline, 19, quiet, Paint.Align.LEFT, 480 - 36 - width - 12);
+      reciter.copyWaveform(waveform);
+      float left = arabic ? 18 : 480 - 18 - width;
+      float center = baseline - 7;
+      meter.setColor(quiet);
+      for (int i = 0; i < waveform.length; i++) {
+        float x = left + 3 * i;
+        float halfHeight = 1 + 10 * waveform[i];
+        c.drawRect(x, center - halfHeight, x + 2, center + halfHeight, meter);
+      }
+      postInvalidateDelayed(80);
     }
 
     private Bitmap captureReadingPanel() {

@@ -41,6 +41,9 @@ final class Reciter {
   private final RecitationSearch search;
   private final java.util.function.IntConsumer display;
   private final short[] acousticRing = new short[RATE * 10];
+  static final int WAVEFORM_BARS = 24;
+  private final float[] waveform = new float[WAVEFORM_BARS];
+  private int nextBar;
   private final boolean[] acousticSpeech =
       new boolean[acousticRing.length / MicSensitivity.Detector.FRAME];
   private AcousticModel acoustic;
@@ -474,6 +477,12 @@ final class Reciter {
     }
   }
 
+  synchronized void copyWaveform(float[] bars) {
+    int tail = waveform.length - nextBar;
+    System.arraycopy(waveform, nextBar, bars, 0, tail);
+    System.arraycopy(waveform, 0, bars, tail, nextBar);
+  }
+
   private void consumeFrame(short[] block, MicSensitivity.Detector detector) {
     int n = block.length;
     long energy = 0, sum = 0;
@@ -490,6 +499,9 @@ final class Reciter {
         speech || (sensitivity != MicSensitivity.LOW && rms > Math.max(8, noiseRms * 1.8));
     noiseRms += (rms - noiseRms) * (rms < noiseRms ? .35 : .01);
     synchronized (this) {
+      // One bar per 20 ms of input. Compress the range so quiet recitation is visible.
+      waveform[nextBar] = (float) Math.min(1, Math.log1p(rms / 32) / Math.log(257));
+      nextBar = (nextBar + 1) % waveform.length;
       int pos = (int) (captured % acousticRing.length);
       acousticSpeech[pos / MicSensitivity.Detector.FRAME] = sound;
       int first = Math.min(n, acousticRing.length - pos);
