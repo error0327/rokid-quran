@@ -1,4 +1,5 @@
 # Quran for Rokid Glasses
+<img width="1080" height="720" alt="image" src="https://github.com/user-attachments/assets/34887632-88c9-4898-8dbf-aa7f2c69c714" />
 
 Read the 604-page Madinah Hafs mushaf on display-equipped Rokid Glasses. Swipe through the printed Arabic pages, let them scroll at your pace, or recite aloud and let the reader find your place. All 114 surahs and both speech models are on the glasses. Reading and recitation work offline.
 
