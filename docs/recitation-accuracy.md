@@ -1,5 +1,28 @@
 # Microphone playback checks
 
+## Opening recognition in 0.1.24
+
+The reader can now try Whisper once after the first second of captured audio. A short opening that identifies a unique passage can move the reader immediately. An inconclusive first attempt leaves the regular two-second pass and its original retry schedule available. The microphone keeps capturing audio during decoding. When consecutive accepted transcripts are identical and the buffer exceeds three seconds, the reader tries the newest 2.5 seconds once. This lets the recognizer hear a repeated phrase without its predecessor. The next pass uses the full buffer again.
+
+Each Whisper build played the same 16 kHz mono recordings on an API 35 x86-64 emulator. Playback started with the recognizer ready and its audio buffer empty. The final build ran after a fresh boot of the same AVD with 6 GB of guest RAM. Each passage ran twice with a whole-Quran start and twice with its page selected. The test sampled the reader's accepted position every 40 ms. First-match latency measures time from the start of the recording to the correct ayah. Next-line delay measures time from the start of the 112:4 or 2:17 audio file to acceptance of its first printed line. Both verses start on a new printed line. These measurements exclude model startup and the time the HUD takes to finish scrolling.
+
+Times are medians in seconds, ordered as the 0.1.23 baseline, a constant one-second minimum, and the final 0.1.24 build.
+
+| Recording | Start | First correct ayah (baseline / constant / 0.1.24) | Next printed line delay (baseline / constant / 0.1.24) |
+|---|---|---:|---:|
+| Al-Muaiqly 112:1–4 | Whole Quran | 2.53 / 1.47 / 1.38 | 2.48 / 2.80 / 2.31 |
+| Al-Muaiqly 112:1–4 | Page 604 | 2.47 / 1.38 / 1.34 | 1.96 / 2.36 / 2.50 |
+| Alafasy 2:16–17 | Whole Quran | 8.62 / 10.10 / 8.60 | 2.20 / 3.53 / 2.40 |
+| Alafasy 2:16–17 | Page 3 | 3.36 / 6.01 / 3.30 | 2.84 / 2.61 / 2.50 |
+
+All expected ayahs appeared in order in all 24 paired replays. The gain was in recognizing a distinctive opening. Next-line delays went in both directions. On selected page 604, the transition to the last line of Al-Ikhlas took about half a second longer in the new build. These two-trial medians depend on emulator scheduling. The unmodified two-second version, the constant one-second version and the final build used the same Quran text matcher.
+
+On a 41-second excerpt beginning 29 seconds into Alafasy’s 2:282, both the baseline and the final build found the correct ayah and followed all four subsequent printed-line transitions in order. First match took 4.31 and 4.34 seconds respectively. Median delay from the aligned first word to accepting its line was 3.20 and 3.36 seconds across the four transitions. This was one whole-Quran replay per build on the same emulator boot. [Recording-specific reference timings](https://github.com/cpfair/quran-align/releases/tag/release-2016-11-24)
+
+A separate streaming experiment used Tilawi FastConformer INT8 with its supplied mel filters, causal online normalization, retained encoder state and greedy CTC decoding. At 160 ms and 560 ms per chunk the desktop replay missed the last printed line of Al-Muaiqly’s Al-Ikhlas with the cumulative transcript. At 1,120 ms per chunk, the model ran on the same Android emulator with ONNX Runtime 1.30.0. Replaying its tokens through the app’s Java matcher gave an estimated first whole-Quran match at 1.19 seconds for Al-Ikhlas and 6.75 seconds for Al-Baqarah. Those estimates include audio availability and measured Android feature extraction and inference. Matcher execution, UI delivery and model startup are excluded. The model took about 0.85 seconds to load in a separate measurement. [Publisher’s model, chunk modes and license](https://huggingface.co/yousifgamalo/quran-asr-onnx/tree/90fc0a4a2d94368d09d9530cd46139bfeeeb6824/streaming)
+
+Accuracy determined the release choice. The 1,120 ms stream skipped 94:6 in both Abdul Basit’s and Al-Muaiqly’s 94:5–8 recordings. Restricting its transcript to the last six seconds reproduced both skips. The early Whisper attempt alone also sometimes skipped 94:6 for Al-Muaiqly. Its transcript repeated 94:5 as new speech arrived. After adding the recent-audio retry, all four ayahs appeared in order in four consecutive Al-Muaiqly replays and in the separate comparison with Abdul Basit. An isolated Alafasy 55:13 produced no whole-Quran jump on either system. Speed on the physical glasses and accuracy with live prayer audio remain unmeasured in this comparison.
+
 ## Three-line tracking in 0.1.22
 
 The 0.1.21 implementation at `5227acc` searched the whole Quran until it acquired a position. Its follow-up search accepted positions up to 24 words ahead and used preceding words as acoustic context. Version 0.1.22 searches a manually selected page at startup. After acquisition it searches the current printed line and the next two printed lines.

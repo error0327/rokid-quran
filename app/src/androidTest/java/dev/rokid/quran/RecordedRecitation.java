@@ -18,6 +18,7 @@ import java.nio.ByteOrder;
 import java.nio.ShortBuffer;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -129,6 +130,43 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     assertTrue(label(), label().contains("page 3,"));
     await("page 3, Following  ·  2:6", 25000);
     await("page 604, Following  ·  112:1", 65000);
+  }
+
+  public void testDistinctiveFirstSecondFindsAlIkhlas() throws Exception {
+    short[] clip = read(new File(activity.getFilesDir(), "muaiqly-112001.pcm"));
+    assertTrue(clip.length >= 16000);
+    ShortBuffer opening = ShortBuffer.wrap(clip, 0, 16000);
+    CountDownLatch release = new CountDownLatch(1);
+    try {
+      getInstrumentation()
+          .runOnMainSync(
+              () ->
+                  activity.startListening(
+                      block -> {
+                        if (opening.hasRemaining()) {
+                          int count = Math.min(block.length, opening.remaining());
+                          opening.get(block, 0, count);
+                          return count;
+                        }
+                        // Hold the input clock at one second until the reader has matched.
+                        try {
+                          release.await();
+                        } catch (InterruptedException interrupted) {
+                          Thread.currentThread().interrupt();
+                        }
+                        return -1;
+                      }));
+      await("page 604, Following  ·  112:1", 20000);
+    } finally {
+      release.countDown();
+    }
+  }
+
+  public void testSimilarAyahsFollowInOrder() throws Exception {
+    play(read(new File(activity.getFilesDir(), "muaiqly-94-5-8.pcm")));
+    for (int ayah = 5; ayah <= 8; ayah++) {
+      await("page 597, Following  ·  94:" + ayah, 20000);
+    }
   }
 
   public void testQuietRecitationFindsAlIkhlas() throws Exception {

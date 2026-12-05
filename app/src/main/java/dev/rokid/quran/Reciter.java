@@ -99,15 +99,19 @@ final class Reciter {
       long last = 0, lastVoice = 0, flushedVoice = 0;
       boolean following = false;
       int searches = 0;
+      boolean triedOpening = false;
+      boolean tryRecentAudio = false;
+      String lastMatchedText = "";
       while (!stopped) {
         short[] samples;
         long voiceStartMs, voiceEndMs;
+        boolean earlyOpening, recentAudio;
         // A fast opening ayah can finish between two global searches. Retry
         // promptly at first, then use the normal cadence for ambiguous speech.
         int interval = following ? RATE / 2 : (searches < 4 ? RATE * 3 / 4 : RATE * 3 / 2);
         synchronized (this) {
           while (!stopped
-              && (available < RATE * 2
+              && (available < (triedOpening ? RATE * 2 : RATE)
                   || !((voiced > lastVoice && written - last >= interval)
                       || (voiced > flushedVoice && written - voiced >= RATE / 2)))) {
             if (voiced == 0 && SystemClock.elapsedRealtime() - readyAt >= 2200) {
@@ -120,7 +124,14 @@ final class Reciter {
             wait(250);
           }
           if (stopped) break;
-          int length = available;
+          // A distinctive first second can identify a passage. A short attempt
+          // leaves the regular two-second pass and its retry budget available.
+          earlyOpening = !triedOpening && available < RATE * 2;
+          triedOpening = true;
+          // Whisper can collapse two similar ayahs into one transcript while
+          // the old words are still in the ring. Retry once on the newer speech.
+          recentAudio = tryRecentAudio && available > RATE * 3;
+          int length = recentAudio ? RATE * 5 / 2 : available;
           samples = new short[length];
           int begin = (int) ((written - length) % ring.length);
           int n = Math.min(length, ring.length - begin);
@@ -136,8 +147,12 @@ final class Reciter {
         events.status(micStatus(R.string.mic_matching));
         liftQuietAudio(samples);
         String transcript = decode(local, samples);
-        searches++;
-        if (!stopped && events.heard(transcript, voiceStartMs, voiceEndMs)) following = true;
+        if (earlyOpening) last = 0;
+        else searches++;
+        boolean matched = !stopped && events.heard(transcript, voiceStartMs, voiceEndMs);
+        if (matched) following = true;
+        tryRecentAudio = matched && !recentAudio && transcript.equals(lastMatchedText);
+        lastMatchedText = matched && !recentAudio ? transcript : "";
       }
     } catch (Exception | LinkageError e) {
       if (!stopped)
