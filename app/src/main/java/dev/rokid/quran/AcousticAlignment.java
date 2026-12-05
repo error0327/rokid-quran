@@ -17,6 +17,8 @@ final class AcousticAlignment {
   private final RecitationSearch search;
   private final IntConsumer display;
   private final Set<Integer> previousWord = new HashSet<>();
+  private final Set<Integer> previousApproximate = new HashSet<>();
+  private final StringBuilder heardLetters = new StringBuilder();
   private final int[] alternatives = new int[BLANK];
   private long[] offsets = new long[0];
   private int first, count, previousToken;
@@ -46,6 +48,7 @@ final class AcousticAlignment {
     anchorTime = confirmedTime = time;
     previousToken = BLANK;
     previousWord.clear();
+    previousApproximate.clear();
     open = false;
   }
 
@@ -66,8 +69,10 @@ final class AcousticAlignment {
     if (top == 0) {
       open = false;
       previousWord.clear();
+      previousApproximate.clear();
     }
     if (!open) return;
+    if (heardLetters.length() < 32) heardLetters.append(letters[top]);
     if (!letters[top].isEmpty()) lastLetterTime = time;
     int n = 0;
     float floor = Math.max(-3.5f, scores.get(base + top) - 2.3f);
@@ -100,6 +105,7 @@ final class AcousticAlignment {
   }
 
   private void startWord() {
+    heardLetters.setLength(0);
     lastLetterTime = -1;
     int line = book.lineAt(search.position());
     first = book.lines.get(Math.max(0, line - 1)).firstWord();
@@ -121,16 +127,50 @@ final class AcousticAlignment {
   private void finishWord(long time) {
     int expected = search.position() + 1, recovery = uniqueContinuation();
     Set<Integer> ends = new HashSet<>();
+    Set<Integer> approximate = new HashSet<>();
     for (int j = first; j < first + count; j++) {
-      if (!complete(j)) continue;
-      ends.add(j);
+      if (complete(j)) ends.add(j);
+      else if (oneLetterAway(book.words.get(j).text(), heardLetters)) approximate.add(j);
     }
+    // Prefer complete acoustic paths. A single noisy long word may support its
+    // expected position. A jump still needs adjacent words, one of them exact.
+    if (!ends.isEmpty() || approximate.size() > 1) approximate.clear();
     if (!committed && time > anchorTime) {
       if (ends.contains(expected)) accept(expected, time);
       else if (recovery >= 0) accept(recovery, time);
+      else if (ends.isEmpty() && approximate.contains(expected)) accept(expected, time);
+      else {
+        Set<Integer> pairs = new HashSet<>();
+        for (int word : previousWord)
+          if (approximate.contains(word + 1)) pairs.add(word + 1);
+        for (int word : previousApproximate)
+          if (ends.contains(word + 1)) pairs.add(word + 1);
+        if (pairs.size() == 1) accept(pairs.iterator().next(), time);
+      }
     }
     previousWord.clear();
+    previousApproximate.clear();
     if (time > anchorTime) previousWord.addAll(ends);
+    if (time > anchorTime && ends.isEmpty()) previousApproximate.addAll(approximate);
+  }
+
+  private static boolean oneLetterAway(String target, CharSequence heard) {
+    int n = target.length(), m = heard.length();
+    if (n < 4 || m < 3 || Math.abs(n - m) > 1) return false;
+    int i = 0, j = 0;
+    boolean edited = false;
+    while (i < n && j < m) {
+      if (target.charAt(i) == heard.charAt(j)) {
+        i++;
+        j++;
+      } else {
+        if (edited) return false;
+        edited = true;
+        if (n >= m) i++;
+        if (m >= n) j++;
+      }
+    }
+    return !edited || (i == n && j == m);
   }
 
   private int uniqueContinuation() {

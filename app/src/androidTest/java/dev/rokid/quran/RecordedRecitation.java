@@ -172,6 +172,22 @@ public final class RecordedRecitation extends InstrumentationTestCase {
       lock.setAccessible(true);
       int[] frame = new int[2];
       int lastWord = -1, lastLine = -1;
+      boolean capture = live && "true".equals(args.getString("captureFixture"));
+      java.lang.reflect.Field counter = null;
+      short[] ring = null;
+      long cursor = 0;
+      ByteBuffer fixture = null;
+      if (capture) {
+        counter = Reciter.class.getDeclaredField("captured");
+        counter.setAccessible(true);
+        java.lang.reflect.Field buffer = Reciter.class.getDeclaredField("acousticRing");
+        buffer.setAccessible(true);
+        synchronized (reciter) {
+          ring = (short[]) buffer.get(reciter);
+          cursor = counter.getLong(reciter);
+        }
+        fixture = ByteBuffer.allocate(pcm.length * 2).order(ByteOrder.LITTLE_ENDIAN);
+      }
       start[0] = SystemClock.elapsedRealtime();
       ready.countDown();
       if (live) {
@@ -180,6 +196,14 @@ public final class RecordedRecitation extends InstrumentationTestCase {
         getInstrumentation().sendStatus(1, playback);
       }
       while (SystemClock.elapsedRealtime() - start[0] < pcm.length / 16 + 3500) {
+        if (capture && fixture.hasRemaining()) {
+          synchronized (reciter) {
+            long end = counter.getLong(reciter);
+            assertTrue(end - cursor <= ring.length);
+            while (cursor < end && fixture.hasRemaining())
+              fixture.putShort(ring[(int) (cursor++ % ring.length)]);
+          }
+        }
         getInstrumentation()
             .runOnMainSync(
                 () -> {
@@ -202,6 +226,11 @@ public final class RecordedRecitation extends InstrumentationTestCase {
         SystemClock.sleep(25);
       }
       android.os.Bundle trace = new android.os.Bundle();
+      if (capture) {
+        assertFalse("Room capture incomplete", fixture.hasRemaining());
+        Files.write(
+            new File(activity.getFilesDir(), "speaker-fixture.pcm").toPath(), fixture.array());
+      }
       trace.putString("hypotheses", hypotheses.toString());
       getInstrumentation().sendStatus(1, trace);
       assertTrue("No passage acquired during " + clip + ": " + label(), lastWord >= 0);
@@ -225,8 +254,10 @@ public final class RecordedRecitation extends InstrumentationTestCase {
   public void testAcousticHandoffOnRecordedSkip() throws Exception {
     android.os.Bundle args =
         ((android.test.InstrumentationTestRunner) getInstrumentation()).getArguments();
-    if (!"acoustic-skiphold".equals(args.getString("clip"))) return;
-    short[] pcm = read(new File(activity.getFilesDir(), "acoustic-skiphold.pcm"));
+    String clip = args.getString("clip", "");
+    if (!java.util.List.of("acoustic-skiphold", "acoustic-skipreturn", "acoustic-repeat")
+        .contains(clip)) return;
+    short[] pcm = read(new File(activity.getFilesDir(), clip + ".pcm"));
     Mushaf book = new Mushaf(activity.getAssets());
     RecitationSearch search = new RecitationSearch(book, 3);
     int openingSamples = 4 * 16000;
@@ -242,20 +273,57 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     java.util.ArrayList<Integer> words = new java.util.ArrayList<>();
     AcousticAlignment alignment =
         new AcousticAlignment(activity.getAssets(), book, search, words::add);
-    alignment.anchor(4000);
-    int start = openingSamples - 2 * 16000;
     try (AcousticModel model = new AcousticModel(activity)) {
-      while (start + AcousticModel.SAMPLES <= pcm.length) {
-        int end = start + AcousticModel.SAMPLES;
-        model.feed(Arrays.copyOfRange(pcm, start, end), alignment, end / 16);
-        if (end / 16 <= 8395)
-          assertTrue(
-              "Jumped to the isolated eighth word", search.position() < book.pageFirst[4] - 4);
-        start = end;
-      }
+      Reciter.trackSound(
+          model,
+          alignment,
+          4000,
+          (start, chunk, countedThrough) -> {
+            if (clip.equals("acoustic-skiphold") && alignment.confirmedTime() <= 8395)
+              assertTrue(
+                  "Jumped to the isolated eighth word", search.position() < book.pageFirst[4] - 4);
+            return readFixture(pcm, start, chunk, countedThrough);
+          });
     }
     assertTrue("Expected several acoustic advances", words.size() >= 5);
     assertEquals(17, book.words.get(search.position()).ayah());
+  }
+
+  /** Reuse a captured speaker playback with an identical passage anchor on slow emulators. */
+  public void testSpeakerFixtureAfterLock() throws Exception {
+    android.os.Bundle args =
+        ((android.test.InstrumentationTestRunner) getInstrumentation()).getArguments();
+    if (!"speaker-fixture".equals(args.getString("clip"))) return;
+    short[] pcm = read(new File(activity.getFilesDir(), "speaker-fixture.pcm"));
+    Mushaf book = new Mushaf(activity.getAssets());
+    RecitationSearch search = new RecitationSearch(book, 3);
+    int anchorMs = 4000;
+    int anchor = search.heard("أولئك الذين", 0, anchorMs);
+    assertEquals(book.pageFirst[4] - 10, anchor);
+    java.util.List<Integer> words = new java.util.ArrayList<>();
+    AcousticAlignment alignment =
+        new AcousticAlignment(activity.getAssets(), book, search, words::add);
+    try (AcousticModel model = new AcousticModel(activity)) {
+      Reciter.trackSound(
+          model,
+          alignment,
+          anchorMs,
+          (start, chunk, countedThrough) -> readFixture(pcm, start, chunk, countedThrough));
+    }
+    assertTrue(
+        "Did not advance through 2:16: " + words,
+        words.stream().anyMatch(w -> w > anchor && w < book.pageFirst[4]));
+    assertEquals("Final acoustic positions " + words, 17, book.words.get(search.position()).ayah());
+  }
+
+  private static int readFixture(short[] pcm, long start, short[] chunk, long countedThrough) {
+    int end = (int) start + chunk.length;
+    if (end > pcm.length) return -1;
+    System.arraycopy(pcm, (int) start, chunk, 0, chunk.length);
+    int speech = 0;
+    for (int i = (int) Math.max(start, countedThrough); i < end; i++)
+      if (Math.abs((int) pcm[i]) > 8) speech++;
+    return speech;
   }
 
   private void selectPageThree() {

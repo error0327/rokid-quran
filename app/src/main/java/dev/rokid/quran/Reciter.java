@@ -219,41 +219,71 @@ final class Reciter {
   // when the local sound alignment stalls. Capture continues during either inference.
   private void followSound(long anchorMs) throws InterruptedException {
     try {
-      acoustic.reset();
-      alignment.anchor(anchorMs);
-      long read = Math.max(0, anchorMs * RATE / 1000 - RATE * 2L);
-      short[] chunk = new short[AcousticModel.SAMPLES];
-      long unmatchedSpeech = 0;
-      while (!stopped) {
-        synchronized (this) {
-          while (!stopped && captured - read < chunk.length) wait(120);
-          if (stopped || captured - read > acousticRing.length) return;
-          int pos = (int) (read % acousticRing.length);
-          int n = Math.min(chunk.length, acousticRing.length - pos);
-          System.arraycopy(acousticRing, pos, chunk, 0, n);
-          System.arraycopy(acousticRing, 0, chunk, n, chunk.length - n);
-          // Exclude pauses and pre-roll from the recovery budget. An isolated skipped
-          // word followed by silence should leave the expected word available on return.
-          int frame = MicSensitivity.Detector.FRAME;
-          for (long t = read; t < read + chunk.length; t += frame) {
-            if (t >= anchorMs * RATE / 1000
-                && acousticSpeech[(int) (t / frame % acousticSpeech.length)])
-              unmatchedSpeech += frame;
-          }
-          read += chunk.length;
-          if (read - lastVoiceFrame > 4 * RATE) return;
-        }
-        long time = read * 1000 / RATE;
-        long lastConfirmed = alignment.confirmedTime();
-        acoustic.feed(chunk, alignment, time);
-        if (alignment.confirmedTime() > lastConfirmed) unmatchedSpeech = 0;
-        if (unmatchedSpeech > 5600L * RATE / 1000) return;
-      }
+      trackSound(acoustic, alignment, anchorMs, this::readAcoustic);
     } catch (InterruptedException interrupted) {
       throw interrupted;
     } catch (Exception | LinkageError unavailable) {
       acousticUnavailable = true;
       android.util.Log.w("QuranAcoustic", "Continuing with Whisper", unavailable);
+    }
+  }
+
+  interface AcousticInput {
+    // Returns newly detected speech samples, or -1 when the stream ends.
+    int read(long start, short[] chunk, long countedThrough) throws InterruptedException;
+  }
+
+  private synchronized int readAcoustic(long start, short[] chunk, long countedThrough)
+      throws InterruptedException {
+    long end = start + chunk.length;
+    while (!stopped && captured < end) wait(120);
+    if (stopped || captured - start > acousticRing.length || end - lastVoiceFrame > 4L * RATE)
+      return -1;
+    int pos = (int) (start % acousticRing.length);
+    int n = Math.min(chunk.length, acousticRing.length - pos);
+    System.arraycopy(acousticRing, pos, chunk, 0, n);
+    System.arraycopy(acousticRing, 0, chunk, n, chunk.length - n);
+    int speech = 0, frame = MicSensitivity.Detector.FRAME;
+    for (long t = Math.max(start, countedThrough); t < end; t += frame) {
+      if (acousticSpeech[(int) (t / frame % acousticSpeech.length)]) speech += frame;
+    }
+    return speech;
+  }
+
+  static void trackSound(
+      AcousticModel acoustic, AcousticAlignment alignment, long anchorMs, AcousticInput input)
+      throws ai.onnxruntime.OrtException, InterruptedException {
+    acoustic.reset();
+    alignment.anchor(anchorMs);
+    long read = Math.max(0, anchorMs * RATE / 1000 - RATE * 2L);
+    short[] chunk = new short[AcousticModel.SAMPLES];
+    long unmatchedSpeech = 0;
+    long countedThrough = anchorMs * RATE / 1000;
+    boolean retried = false;
+    while (true) {
+      int speech = input.read(read, chunk, countedThrough);
+      if (speech < 0) return;
+      unmatchedSpeech += speech;
+      read += chunk.length;
+      countedThrough = Math.max(countedThrough, read);
+      long time = read * 1000 / RATE;
+      long lastConfirmed = alignment.confirmedTime();
+      liftQuietAudio(chunk);
+      acoustic.feed(chunk, alignment, time);
+      if (alignment.confirmedTime() > lastConfirmed) {
+        unmatchedSpeech = 0;
+        retried = false;
+      }
+      // Quiet room speech can leave the streaming encoder emitting blank frames
+      // across the next phrase. Retry the buffered phrase with fresh model state.
+      // Only new capture spends the Whisper fallback budget during the replay.
+      if (!retried && time - alignment.confirmedTime() >= 2240 && unmatchedSpeech >= RATE) {
+        acoustic.reset();
+        alignment.anchor(alignment.confirmedTime());
+        read -= 4L * chunk.length;
+        retried = true;
+      }
+      if (unmatchedSpeech > 5600L * RATE / 1000) return;
     }
   }
 

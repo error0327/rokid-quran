@@ -2,7 +2,7 @@
 
 Quran 0.1.24 is a standalone, offline Android reader for the Rokid glasses. It includes the 604-page Madinah Hafs mushaf, all 114 surahs, and a local Arabic recitation recognizer. The reader shows the glasses battery level beside the surah name. The application requests microphone access and has no Internet permission.
 
-This research branch builds 0.1.26-acoustic-trial. It uses Whisper to find the passage and a streaming acoustic model to follow the printed words. [Glasses comparison with 0.1.24](docs/acoustic-word-trial.md)
+This research branch builds 0.1.27-acoustic-trial. Whisper finds the passage, then a streaming acoustic model follows the printed words. [Speaker playback on the glasses](docs/glasses-microphone-follow.md) · [Original acoustic trial](docs/acoustic-word-trial.md)
 
 ## Reading on the glasses
 

@@ -133,6 +133,28 @@ public final class ReaderTests extends InstrumentationTestCase {
     assertEquals(1, displayed.size());
   }
 
+  public void testQuietWordNeedsItsBoundaryAndAConfirmedNeighbourForASkip() throws Exception {
+    var assets = getInstrumentation().getTargetContext().getAssets();
+    Mushaf book = new Mushaf(assets);
+    int trade = book.pageFirst[4] - 4; // 2:16, eighth word, تجارتهم
+    for (int anchor : new int[] {trade - 1, trade - 3}) {
+      RecitationSearch search = new RecitationSearch(book, 3);
+      search.aligned(anchor, 1000);
+      AcousticAlignment align = new AcousticAlignment(assets, book, search, word -> {});
+      align.anchor(1000);
+      java.nio.FloatBuffer scores = java.nio.FloatBuffer.allocate(1025);
+      int time = 1000;
+      // The room model can emit تجرتهم, omitting the sustained alif.
+      for (int symbol : new int[] {11, 38, 17, 5, 640, 169}) {
+        assertEquals(anchor, search.position());
+        java.util.Arrays.fill(scores.array(), -20f);
+        scores.put(symbol, 0f);
+        align.frame(scores, 0, time += 80);
+      }
+      assertEquals(anchor == trade - 1 ? trade : anchor, search.position());
+    }
+  }
+
   public void testPrayerPauseUsesCapturedRecitationTime() throws Exception {
     Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
     RecitationSearch search = new RecitationSearch(book, 604);
