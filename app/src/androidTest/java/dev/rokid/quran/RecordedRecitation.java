@@ -1,5 +1,6 @@
 package dev.rokid.quran;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -219,6 +220,7 @@ public final class RecordedRecitation extends InstrumentationTestCase {
   public void testRecitedLineIsSecondWithTwoLinesAhead() throws Exception {
     play(read(new File(activity.getFilesDir(), "qa-2-6-3.pcm")));
     await("page 3, Following  ·  2:6", 20000);
+    SystemClock.sleep(400); // Allow the first visual scroll to settle.
     int position = lockedWord();
     assertFollowingRows(new Mushaf(activity.getAssets()), position);
   }
@@ -229,8 +231,69 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     int middle = book.lines.get(book.lineAt(book.pageFirst[48]) + 7).firstWord();
     for (int word : new int[] {0, middle, book.words.size() - 1}) {
       getInstrumentation().runOnMainSync(() -> activity.followAt(word));
+      SystemClock.sleep(400);
       assertFollowingRows(book, word);
     }
+  }
+
+  public void testMatchedLinesScrollContinuouslyAcrossPageBreak() throws Throwable {
+    Mushaf book = new Mushaf(activity.getAssets());
+    int seam = book.lineAt(book.pageFirst[4]);
+    int start = book.lines.get(seam - 1).firstWord();
+    int twoAhead = book.lines.get(seam + 1).firstWord();
+    int top = 220 + activity.getSharedPreferences("reader", 0).getInt("height", 0) * 17;
+    play(new short[0]);
+    runTestOnUiThread(
+        () -> {
+          Bitmap manual = drawHudFrame();
+          activity.followAt(start);
+          ValueAnimator first = scrollAnimation();
+          first.setCurrentFraction(0);
+          assertSameStrip(manual, top, drawHudFrame(), top, 192);
+          first.end();
+
+          Bitmap before = drawHudFrame();
+          activity.followAt(twoAhead);
+          ValueAnimator move = scrollAnimation();
+          assertNotNull(move);
+          move.setCurrentFraction(.5f);
+          Bitmap middle = drawHudFrame();
+          // Half of a two-line scroll moves the same printed ink up exactly one row.
+          assertSameStrip(before, top + 48, middle, top, 144);
+          activity.followAt(twoAhead + 1);
+          assertSame(move, scrollAnimation());
+          activity.followAt(book.lines.get(seam + 2).firstWord());
+          ValueAnimator retargeted = scrollAnimation();
+          assertNotSame(move, retargeted);
+          retargeted.setCurrentFraction(0);
+          assertSameStrip(middle, top, drawHudFrame(), top, 192);
+          retargeted.end();
+        });
+    assertFollowingRows(book, book.lines.get(seam + 2).firstWord());
+  }
+
+  private ValueAnimator scrollAnimation() {
+    try {
+      java.lang.reflect.Field field = ReaderActivity.class.getDeclaredField("followScroll");
+      field.setAccessible(true);
+      return (ValueAnimator) field.get(activity);
+    } catch (ReflectiveOperationException e) {
+      throw new AssertionError(e);
+    }
+  }
+
+  private void assertSameStrip(Bitmap first, int y1, Bitmap second, int y2, int h) {
+    int changed = 0, lit = 0, max = 0;
+    for (int y = 0; y < h; y++)
+      for (int x = 12; x < 458; x++) {
+        int v = Color.green(first.getPixel(x, y1 + y)), w = Color.green(second.getPixel(x, y2 + y));
+        if (v > 10 || w > 10) lit++;
+        if (Math.abs(v - w) > 5) changed++;
+        max = Math.max(max, Math.abs(v - w));
+      }
+    assertTrue(
+        "Moving strip: " + changed + " changed, " + lit + " lit, max difference " + max,
+        lit > 100 && changed < lit * .01);
   }
 
   public void testFourRowHudKeepsEmptyPixelsBlackWithFocus() throws Exception {
@@ -320,17 +383,18 @@ public final class RecordedRecitation extends InstrumentationTestCase {
   }
 
   private Bitmap hudFrame() {
+    AtomicReference<Bitmap> result = new AtomicReference<>();
+    getInstrumentation().runOnMainSync(() -> result.set(drawHudFrame()));
+    return result.get();
+  }
+
+  private Bitmap drawHudFrame() {
     Bitmap frame = Bitmap.createBitmap(480, 640, Bitmap.Config.ARGB_8888);
-    getInstrumentation()
-        .runOnMainSync(
-            () -> {
-              Canvas canvas = new Canvas(frame);
-              float scale = Math.min(hud.getWidth() / 480f, hud.getHeight() / 640f);
-              canvas.scale(1 / scale, 1 / scale);
-              canvas.translate(
-                  -(hud.getWidth() - 480 * scale) / 2, -(hud.getHeight() - 640 * scale) / 2);
-              hud.draw(canvas);
-            });
+    Canvas canvas = new Canvas(frame);
+    float scale = Math.min(hud.getWidth() / 480f, hud.getHeight() / 640f);
+    canvas.scale(1 / scale, 1 / scale);
+    canvas.translate(-(hud.getWidth() - 480 * scale) / 2, -(hud.getHeight() - 640 * scale) / 2);
+    hud.draw(canvas);
     return frame;
   }
 
