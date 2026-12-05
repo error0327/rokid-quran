@@ -2,7 +2,7 @@
 
 Quran 0.1.24 is a standalone, offline Android reader for the Rokid glasses. It includes the 604-page Madinah Hafs mushaf, all 114 surahs, and a local Arabic recitation recognizer. The reader shows the glasses battery level beside the surah name. The application requests microphone access and has no Internet permission.
 
-This research branch builds 0.1.29-acoustic-trial. While the microphone listens, a live waveform appears at the bottom right in English and the bottom left in Arabic. Whisper finds the passage, then a streaming acoustic model follows the printed words. [Speaker playback on the glasses](docs/glasses-microphone-follow.md) · [Original acoustic trial](docs/acoustic-word-trial.md)
+This research branch builds 0.1.30-acoustic-trial. While the microphone listens, a live waveform appears at the bottom right in English and the bottom left in Arabic. Whisper finds the passage, then a streaming acoustic model follows the printed words. [Speaker playback on the glasses](docs/glasses-microphone-follow.md) · [Original acoustic trial](docs/acoustic-word-trial.md)
 
 ## Reading on the glasses
 
@@ -11,9 +11,9 @@ This research branch builds 0.1.29-acoustic-trial. While the microphone listens,
 - **Surahs** opens an Arabic and English index. Select a surah, then swipe to the page you want or tap for the microphone. The first search after this selection stays on the displayed page until it finds your place.
 - **Full printed page** shows the entire page. Swipe to turn pages or tap to start voice search from the overview.
 - **Silent auto-scroll** scrolls continuously across printed page boundaries. The next page number and opening lines appear while the closing lines are still visible. Scrolling pauses at the end of page 604. Swipe forward to read faster or backward to read slower. Each swipe adjusts the saved speed by one of four levels. Tap to pause or resume at the same spot. Double-tap to return to the main menu, even while paused. You can also change the reading speed in Settings.
-- **Settings → Display** contains Move up, Center display, and Move down. Each adjustment moves the whole display and is saved. Double-tap or use Back to return to Settings.
+- **Settings → Display** contains Move up, Center display, and Move down. On a fresh install the display starts at its highest position. Each adjustment moves the whole display and is saved. Double-tap or use Back to return to Settings.
 - **Settings → Audio source** lets you save Personal reading for your own voice (default) or Open hall reading for a reciter elsewhere in the room. Open hall reading requests four-channel wide pickup and mixes the distinct streams for the offline recognizer. During microphone setup and matching, “Room 4 ch” means four streams have contributed sound, and “Standard pickup” indicates mono or one contributing stream. Tap the reader as usual to begin.
-- **Settings → Microphone sensitivity** applies to either audio source. Low uses stricter speech detection. Normal is the default for personal and open hall reading. High boosts the signal used to detect speech. Super high also amplifies quiet audio sent to the recognizer and reduces gain when a loud voice is nearby.
+- **Settings → Microphone sensitivity** applies to either audio source. Low uses stricter speech detection. High is the first-install default and boosts the signal used to detect speech. Super high also amplifies quiet audio sent to the recognizer and reduces gain when a loud voice is nearby.
 - **Settings → App language** offers العربية (Arabic) and English. Swipe to a language and tap to apply it. The choice is saved for the next launch.
 - Leaving the app saves your place and stops microphone capture. Opening the app returns to the reader with the microphone off.
 
@@ -23,7 +23,7 @@ See the emulator views of [four-line recitation tracking](design/screenshots/voi
 
 Clone with `git clone --recurse-submodules`, or run `git submodule update --init --recursive` in an existing clone. Use JDK 17, Android SDK 35, NDK 28.2.13676358 and CMake 3.22.1. For the acoustic trial, run `python tools/prepare_acoustic_trial.py` with Python 3.11 or later to fetch and verify the model assets and ONNX Runtime. Run `gradlew.bat :app:assembleDebug` on Windows. The installable output is `app/build/outputs/apk/debug/Quran.apk` with 32-bit ARM, 64-bit ARM, and x86-64 libraries.
 
-The 0.1.29 APK is 274.4 MB, below the Hi Rokid transfer limit of 300 MB. Android extracts the native libraries for the device’s CPU during installation. Both recitation models are included for offline use.
+The 0.1.30 APK is 274.4 MB, below the Hi Rokid transfer limit of 300 MB. Android extracts the native libraries for the device’s CPU during installation. Both recitation models are included for offline use.
 
 ## Sources
 

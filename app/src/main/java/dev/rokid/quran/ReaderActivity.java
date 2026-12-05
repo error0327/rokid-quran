@@ -114,6 +114,7 @@ public final class ReaderActivity extends Activity {
   private String status;
   private Reciter reciter;
   private static final int ROW_HEIGHT = 48, ROW_COUNT = 4;
+  private static final int HIGHEST_DISPLAY_POSITION = -5;
   private int followedLine = -1;
   private float displayedLine;
   private ValueAnimator followScroll;
@@ -136,8 +137,16 @@ public final class ReaderActivity extends Activity {
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     getWindow().getDecorView().setSystemUiVisibility(5894);
     prefs = getSharedPreferences("reader", MODE_PRIVATE);
+    // Older installs can have a saved reading position but no explicit sensitivity choice.
+    if (prefs.getAll().isEmpty()) {
+      prefs.edit()
+          .putInt("micSensitivity", MicSensitivity.HIGH.ordinal())
+          .putInt("height", HIGHEST_DISPLAY_POSITION)
+          .apply();
+    }
     openHall = prefs.getBoolean("openHall", false);
-    sensitivity = MicSensitivity.fromLevel(prefs.getInt("micSensitivity", 1));
+    sensitivity =
+        MicSensitivity.fromLevel(prefs.getInt("micSensitivity", MicSensitivity.NORMAL.ordinal()));
     setLanguage("ar".equals(prefs.getString("language", "en")));
     status = ui.getString(R.string.opening_book);
     page = Math.max(1, Math.min(604, prefs.getInt("page", 1)));
@@ -520,7 +529,7 @@ public final class ReaderActivity extends Activity {
       case DISPLAY -> {
         height =
             switch (displayChoice) {
-              case 0 -> Math.max(-5, height - 1);
+              case 0 -> Math.max(HIGHEST_DISPLAY_POSITION, height - 1);
               case 1 -> 0;
               default -> Math.min(5, height + 1);
             };

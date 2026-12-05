@@ -197,6 +197,11 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
           long t = SystemClock.uptimeMillis();
           for (int i = 0; i < 3; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
           hud.performClick();
+          assertEquals("Display, Height -5", label());
+          hud.performClick();
+          hud.performClick();
+          assertEquals("Move up, Height -5", label());
+          reader.onBackPressed();
           for (int i = 0; i < 3; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
           assertEquals("Audio source, Personal reading", label());
           hud.performClick();
@@ -204,9 +209,9 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
           hud.performClick();
           assertEquals("Audio source, Open hall reading", label());
           key(t, KeyEvent.KEYCODE_TAB, 0);
-          assertEquals("Microphone sensitivity, Normal", label());
-          String[] levels = {"High", "Super high", "Low", "Normal"};
-          int[] saved = {2, 3, 0, 1};
+          assertEquals("Microphone sensitivity, High", label());
+          String[] levels = {"Super high", "Low", "Normal", "High"};
+          int[] saved = {3, 0, 1, 2};
           for (int i = 0; i < levels.length; i++) {
             hud.performClick();
             key(t, KeyEvent.KEYCODE_TAB, 0);
