@@ -2,6 +2,8 @@
 
 Quran 0.1.24 is a standalone, offline Android reader for the Rokid glasses. It includes the 604-page Madinah Hafs mushaf, all 114 surahs, and a local Arabic recitation recognizer. The reader shows the glasses battery level beside the surah name. The application requests microphone access and has no Internet permission.
 
+This research branch builds 0.1.26-acoustic-trial. It uses Whisper to find the passage and a streaming acoustic model to follow the printed words. [Glasses comparison with 0.1.24](docs/acoustic-word-trial.md)
+
 ## Reading on the glasses
 
 - **Open Quran** opens your current printed page. Swipe to read or tap to follow your recitation. On first use, grant microphone permission. The initial search covers the whole Quran. Once it finds your place, the text scrolls quickly into position with the recited line in row two. Further words on the same line hold it steady. Row one shows the preceding line and rows three and four show what comes next. The search covers the current line from its beginning and the next two lines, including across page and surah boundaries. Unavailable rows at the beginning and end of the book stay empty. Swipe to read manually while the mic listens. The next newly matched word resumes following. Tap to stop the microphone at the same spot or double-tap for the menu. After 25 seconds without recitation, a new passage can start anywhere. Movement phrases such as «الله أكبر» and «سمع الله لمن حمده» let the pause continue.
@@ -19,7 +21,7 @@ See the emulator views of [four-line recitation tracking](design/screenshots/voi
 
 ## Build
 
-Clone with `git clone --recurse-submodules`, or run `git submodule update --init --recursive` in an existing clone. Use JDK 17, Android SDK 35, NDK 28.2.13676358 and CMake 3.22.1. Run `gradlew.bat :app:assembleDebug` on Windows. The installable output is `app/build/outputs/apk/debug/Quran.apk` with 32-bit ARM, 64-bit ARM, and x86-64 libraries. All content and model assets are committed.
+Clone with `git clone --recurse-submodules`, or run `git submodule update --init --recursive` in an existing clone. Use JDK 17, Android SDK 35, NDK 28.2.13676358 and CMake 3.22.1. For the acoustic trial, run `python tools/prepare_acoustic_trial.py` with Python 3.11 or later to fetch and verify the model assets and ONNX Runtime. Run `gradlew.bat :app:assembleDebug` on Windows. The installable output is `app/build/outputs/apk/debug/Quran.apk` with 32-bit ARM, 64-bit ARM, and x86-64 libraries.
 
 ## Sources
 

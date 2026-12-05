@@ -37,6 +37,15 @@ final class Reciter {
   private final short[] ring = new short[RATE * 6];
   private final Context app;
   private final Listener events;
+  private final Mushaf book;
+  private final RecitationSearch search;
+  private final java.util.function.IntConsumer display;
+  private final short[] acousticRing = new short[RATE * 10];
+  private final boolean[] acousticSpeech =
+      new boolean[acousticRing.length / MicSensitivity.Detector.FRAME];
+  private AcousticModel acoustic;
+  private AcousticAlignment alignment;
+  private boolean acousticUnavailable;
   private final boolean openHall;
   private final MicSensitivity sensitivity;
   private volatile int pickupChannels = -1;
@@ -48,11 +57,21 @@ final class Reciter {
   private boolean hasSignal;
   private AudioRecord mic;
 
-  Reciter(Context context, boolean openHall, MicSensitivity sensitivity, Listener events) {
+  Reciter(
+      Context context,
+      boolean openHall,
+      MicSensitivity sensitivity,
+      Mushaf book,
+      RecitationSearch search,
+      java.util.function.IntConsumer display,
+      Listener events) {
     app = context;
     this.openHall = openHall;
     this.sensitivity = sensitivity;
     this.events = events;
+    this.book = book;
+    this.search = search;
+    this.display = display;
   }
 
   static File model(Context app) throws IOException {
@@ -92,6 +111,15 @@ final class Reciter {
       if (local == 0) throw new IOException(app.getString(R.string.model_error));
       synchronized (this) {
         handle = local;
+      }
+      if (!stopped) {
+        try {
+          acoustic = new AcousticModel(app);
+          alignment = new AcousticAlignment(app.getAssets(), book, search, display);
+        } catch (Exception | LinkageError unavailable) {
+          acousticUnavailable = true;
+          android.util.Log.w("QuranAcoustic", "Continuing with Whisper", unavailable);
+        }
       }
       events.status(micStatus(R.string.mic_ready));
       long readyAt = SystemClock.elapsedRealtime();
@@ -153,6 +181,7 @@ final class Reciter {
         if (matched) following = true;
         tryRecentAudio = matched && !recentAudio && transcript.equals(lastMatchedText);
         lastMatchedText = matched && !recentAudio ? transcript : "";
+        if (matched && !stopped && !acousticUnavailable) followSound(voiceEndMs);
       }
     } catch (Exception | LinkageError e) {
       if (!stopped)
@@ -160,6 +189,13 @@ final class Reciter {
             e.getMessage() == null ? app.getString(R.string.mic_unavailable) : e.getMessage());
     } finally {
       stop();
+      if (acoustic != null) {
+        try {
+          acoustic.close();
+        } catch (Exception e) {
+          android.util.Log.w("QuranAcoustic", "Model close failed", e);
+        }
+      }
       synchronized (this) {
         if (mic != null && mic.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) mic.stop();
       }
@@ -176,6 +212,48 @@ final class Reciter {
           handle = 0;
         }
       }
+    }
+  }
+
+  // One inference worker owns both models. Whisper can immediately use its rolling ring
+  // when the local sound alignment stalls. Capture continues during either inference.
+  private void followSound(long anchorMs) throws InterruptedException {
+    try {
+      acoustic.reset();
+      alignment.anchor(anchorMs);
+      long read = Math.max(0, anchorMs * RATE / 1000 - RATE * 2L);
+      short[] chunk = new short[AcousticModel.SAMPLES];
+      long unmatchedSpeech = 0;
+      while (!stopped) {
+        synchronized (this) {
+          while (!stopped && captured - read < chunk.length) wait(120);
+          if (stopped || captured - read > acousticRing.length) return;
+          int pos = (int) (read % acousticRing.length);
+          int n = Math.min(chunk.length, acousticRing.length - pos);
+          System.arraycopy(acousticRing, pos, chunk, 0, n);
+          System.arraycopy(acousticRing, 0, chunk, n, chunk.length - n);
+          // Exclude pauses and pre-roll from the recovery budget. An isolated skipped
+          // word followed by silence should leave the expected word available on return.
+          int frame = MicSensitivity.Detector.FRAME;
+          for (long t = read; t < read + chunk.length; t += frame) {
+            if (t >= anchorMs * RATE / 1000
+                && acousticSpeech[(int) (t / frame % acousticSpeech.length)])
+              unmatchedSpeech += frame;
+          }
+          read += chunk.length;
+          if (read - lastVoiceFrame > 4 * RATE) return;
+        }
+        long time = read * 1000 / RATE;
+        long lastConfirmed = alignment.confirmedTime();
+        acoustic.feed(chunk, alignment, time);
+        if (alignment.confirmedTime() > lastConfirmed) unmatchedSpeech = 0;
+        if (unmatchedSpeech > 5600L * RATE / 1000) return;
+      }
+    } catch (InterruptedException interrupted) {
+      throw interrupted;
+    } catch (Exception | LinkageError unavailable) {
+      acousticUnavailable = true;
+      android.util.Log.w("QuranAcoustic", "Continuing with Whisper", unavailable);
     }
   }
 
@@ -382,6 +460,11 @@ final class Reciter {
         speech || (sensitivity != MicSensitivity.LOW && rms > Math.max(8, noiseRms * 1.8));
     noiseRms += (rms - noiseRms) * (rms < noiseRms ? .35 : .01);
     synchronized (this) {
+      int pos = (int) (captured % acousticRing.length);
+      acousticSpeech[pos / MicSensitivity.Detector.FRAME] = sound;
+      int first = Math.min(n, acousticRing.length - pos);
+      System.arraycopy(block, 0, acousticRing, pos, first);
+      System.arraycopy(block, first, acousticRing, 0, n - first);
       captured += n;
       if (rms > 1) hasSignal = true;
       // Keep the end of a phrase available while the model starts or is busy.

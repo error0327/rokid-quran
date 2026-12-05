@@ -103,30 +103,37 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     if (clip == null) return;
     if (!"global".equals(args.getString("scope"))) selectPageThree();
     short[] pcm = read(new File(activity.getFilesDir(), clip + ".pcm"));
+    boolean live = "true".equals(args.getString("live"));
     CountDownLatch ready = new CountDownLatch(1);
     long[] start = new long[1];
     int[] sent = new int[1];
+    long opening = SystemClock.elapsedRealtime();
     try {
       getInstrumentation()
           .runOnMainSync(
               () ->
                   activity.startListening(
-                      block -> {
-                        try {
-                          ready.await();
-                        } catch (InterruptedException e) {
-                          Thread.currentThread().interrupt();
-                          return -1;
-                        }
-                        int n = Math.min(block.length, Math.max(0, pcm.length - sent[0]));
-                        if (n > 0) System.arraycopy(pcm, sent[0], block, 0, n);
-                        Arrays.fill(block, n, block.length, (short) 0);
-                        sent[0] += block.length;
-                        long delay = start[0] + sent[0] / 16 - SystemClock.elapsedRealtime();
-                        if (delay > 0) SystemClock.sleep(delay);
-                        return block.length;
-                      }));
-      await("Mic ready", 30000);
+                      live
+                          ? null
+                          : block -> {
+                            try {
+                              ready.await();
+                            } catch (InterruptedException e) {
+                              Thread.currentThread().interrupt();
+                              return -1;
+                            }
+                            int n = Math.min(block.length, Math.max(0, pcm.length - sent[0]));
+                            if (n > 0) System.arraycopy(pcm, sent[0], block, 0, n);
+                            Arrays.fill(block, n, block.length, (short) 0);
+                            sent[0] += block.length;
+                            long delay = start[0] + sent[0] / 16 - SystemClock.elapsedRealtime();
+                            if (delay > 0) SystemClock.sleep(delay);
+                            return block.length;
+                          }));
+      await("Mic ready", 30000, "finding ayah");
+      android.os.Bundle startup = new android.os.Bundle();
+      startup.putString("readyMs", String.valueOf(SystemClock.elapsedRealtime() - opening));
+      getInstrumentation().sendStatus(1, startup);
       // Save the exact decoder evidence so both matchers can also be scored on identical windows.
       java.lang.reflect.Field reciterField = ReaderActivity.class.getDeclaredField("reciter");
       reciterField.setAccessible(true);
@@ -167,6 +174,11 @@ public final class RecordedRecitation extends InstrumentationTestCase {
       int lastWord = -1, lastLine = -1;
       start[0] = SystemClock.elapsedRealtime();
       ready.countDown();
+      if (live) {
+        android.os.Bundle playback = new android.os.Bundle();
+        playback.putString("playClip", clip);
+        getInstrumentation().sendStatus(1, playback);
+      }
       while (SystemClock.elapsedRealtime() - start[0] < pcm.length / 16 + 3500) {
         getInstrumentation()
             .runOnMainSync(
@@ -205,6 +217,45 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     assertTrue(label(), label().startsWith(page + ","));
     getInstrumentation().runOnMainSync(() -> hud.performClick());
     await("Tap for mic", 1500);
+  }
+
+  /**
+   * Exercise the two recognizers at device speed, independent of the emulator's real-time clock.
+   */
+  public void testAcousticHandoffOnRecordedSkip() throws Exception {
+    android.os.Bundle args =
+        ((android.test.InstrumentationTestRunner) getInstrumentation()).getArguments();
+    if (!"acoustic-skiphold".equals(args.getString("clip"))) return;
+    short[] pcm = read(new File(activity.getFilesDir(), "acoustic-skiphold.pcm"));
+    Mushaf book = new Mushaf(activity.getAssets());
+    RecitationSearch search = new RecitationSearch(book, 3);
+    int openingSamples = 4 * 16000;
+    long whisper = Reciter.load(Reciter.model(activity).getPath());
+    assertTrue(whisper != 0);
+    try {
+      int lock = search.heard(Reciter.decode(whisper, Arrays.copyOf(pcm, openingSamples)), 0, 4000);
+      assertTrue("Whisper failed to find the recorded opening", lock >= 0);
+      assertEquals(16, book.words.get(lock).ayah());
+    } finally {
+      Reciter.free(whisper);
+    }
+    java.util.ArrayList<Integer> words = new java.util.ArrayList<>();
+    AcousticAlignment alignment =
+        new AcousticAlignment(activity.getAssets(), book, search, words::add);
+    alignment.anchor(4000);
+    int start = openingSamples - 2 * 16000;
+    try (AcousticModel model = new AcousticModel(activity)) {
+      while (start + AcousticModel.SAMPLES <= pcm.length) {
+        int end = start + AcousticModel.SAMPLES;
+        model.feed(Arrays.copyOfRange(pcm, start, end), alignment, end / 16);
+        if (end / 16 <= 8395)
+          assertTrue(
+              "Jumped to the isolated eighth word", search.position() < book.pageFirst[4] - 4);
+        start = end;
+      }
+    }
+    assertTrue("Expected several acoustic advances", words.size() >= 5);
+    assertEquals(17, book.words.get(search.position()).ayah());
   }
 
   private void selectPageThree() {

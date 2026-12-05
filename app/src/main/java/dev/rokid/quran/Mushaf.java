@@ -140,8 +140,6 @@ final class Mushaf {
       int line = lineAt(previous);
       low = lineStarts[line];
       high = line + 3 < lineStarts.length ? lineStarts[line + 3] - 1 : words.size() - 1;
-      int next = expectedContinuation(query, previous, high, lineStarts[Math.max(0, line - 1)]);
-      if (next >= 0) return next;
     }
     int count = query.size();
     // A separately recited final word is sufficient only after its immediate predecessor.
@@ -258,32 +256,6 @@ final class Mushaf {
     int accepted = best >= 8 && best - Math.max(second, clippedAlternative) >= 3 ? bestEnd : -1;
     if (accepted >= 0 && accepted != previous) return accepted;
     return Math.max(accepted, continueFromAnchor(query, previous, low, high));
-  }
-
-  // Try the new end of Whisper's rolling transcript against the word(s) after the lock.
-  // A distinctive prefix can arrive one decode before the whole word.
-  private int expectedContinuation(List<String> query, int previous, int high, int nearbyStart) {
-    if (query.isEmpty() || previous >= high) return -1;
-    String tail = query.get(query.size() - 1);
-    if (tail.length() < 3) return -1;
-    int maxRun = Math.min(Math.min(query.size(), 12), high - previous);
-    for (int run = maxRun; run >= 1; run--) {
-      int end = previous + run;
-      String expected = words.get(end).text;
-      if (!expected.startsWith(tail) || tail.length() * 2 < expected.length()) continue;
-      int first = query.size() - run;
-      if (first > 0 && !query.get(first - 1).equals(words.get(previous).text)) continue;
-      if (!expected.equals(tail) && (run != 1 || first == 0)) continue;
-      int i = 0;
-      while (i < run - 1 && query.get(first + i).equals(words.get(previous + 1 + i).text)) i++;
-      if (i != run - 1) continue;
-      // A repeat or skip can end in the same word. Let the normal passage scorer resolve it.
-      for (int other = nearbyStart; other <= high; other++) {
-        if (other != end && words.get(other).text.startsWith(tail)) return -1;
-      }
-      return end;
-    }
-    return -1;
   }
 
   // A decoder loop or clipped word can spoil the end of an otherwise correct window.

@@ -8,18 +8,22 @@ android {
         applicationId 'dev.rokid.quran'
         minSdk 29
         targetSdk 32
-        versionCode 26
-        versionName '0.1.25-trial'
+        versionCode 27
+        versionName '0.1.26-acoustic-trial'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
         externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static'; cppFlags '-std=c++17' } }
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
     }
     externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1' } }
-    androidResources { noCompress += ['bin', 'webp'] }
+    sourceSets.main.assets.srcDir(rootProject.file('.acoustic-trial/assets'))
+    androidResources { noCompress += ['bin', 'webp', 'onnx'] }
     useLibrary 'android.test.runner'
     useLibrary 'android.test.base'
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     applicationVariants.configureEach { variant -> variant.outputs.configureEach { outputFileName = 'Quran.apk' } }
 }
 
-dependencies { implementation 'com.github.gkonovalov.android-vad:webrtc:2.0.10' }
+dependencies {
+    implementation 'com.github.gkonovalov.android-vad:webrtc:2.0.10'
+    implementation files(rootProject.file('.acoustic-trial/ort-1.30.aar'))
+}

@@ -282,6 +282,13 @@ public final class ReaderActivity extends Activity {
             ui,
             openHall,
             sensitivity,
+            book,
+            search,
+            word ->
+                main.post(
+                    () -> {
+                      if (session == generation && foreground) followAt(word);
+                    }),
             new Reciter.Listener() {
               public void status(String s) {
                 main.post(

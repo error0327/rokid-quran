@@ -24,6 +24,12 @@ final class RecitationSearch {
     return position;
   }
 
+  void aligned(int word, long time) {
+    position = word;
+    lastSpeechMs = lastRecitationMs = time;
+    newPhrase = false;
+  }
+
   int heard(String text, long voiceStartMs, long voiceEndMs) {
     List<String> words = Mushaf.queryWords(text);
     // Rolling windows can contain both a movement phrase and the next recitation.

@@ -1,0 +1,17 @@
+run,replay_completed,mic_ready_ms,first_lock_ms,line_27_halfway_ms,line_28_halfway_ms,distinct_words_sampled,median_threshold_lag_ms,thresholds_observed,thresholds_before_word_onset,last_word
+base-0-page-acoustic-ordered,True,,4499,10372,17133,6,4656,13,0,197
+base-1-page-acoustic-skipreturn,True,,4543,13485,25631,6,,0,0,197
+base-2-page-acoustic-repeat,True,,4577,14379,20578,8,,0,0,197
+base-3-page-acoustic-skiphold,True,,4546,15596,21831,7,,0,0,197
+base-4-global-acoustic-ordered,True,,10237,10509,17312,5,,0,0,197
+base-5-page-acoustic-ordered,True,,4613,10644,17397,7,4522,13,0,197
+base-6-global-acoustic-ab-similar,True,,3292,,,3,,0,0,77373
+baseline-timed-0-page-acoustic-ordered,True,276,4527,10477,17275,7,4365,13,0,197
+baseline-timed-1-page-acoustic-ordered,True,276,4648,10609,17959,6,4634,13,0,197
+final-0-page-acoustic-ordered,True,6352,4574,6794,14344,16,643,13,0,197
+final-1-page-acoustic-skiphold,True,6694,4473,10943,18788,14,,0,0,197
+final-2-page-acoustic-skipreturn,True,6297,4535,7598,21581,13,,0,0,197
+final-3-page-acoustic-repeat,True,6410,4489,9783,17094,14,,0,0,197
+final-4-global-acoustic-ordered,True,6302,10254,10548,14283,12,,0,0,197
+final-5-page-acoustic-ordered,True,6103,4585,6970,14295,15,641,13,0,196
+final-6-global-acoustic-ab-similar,True,6139,3311,,,8,,0,0,77377

@@ -1,0 +1,5 @@
+Tilawi Quran ASR, streaming FastConformer v2, Yousif Gamal (yousifgamalo).
+Model, mel filterbank, configuration and vocabulary used unmodified.
+https://huggingface.co/yousifgamalo/quran-asr-onnx
+CC BY-NC 4.0, https://creativecommons.org/licenses/by-nc/4.0/
+This research build uses the model for on-device acoustic word alignment.

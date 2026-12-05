@@ -1,4 +1,5 @@
 .gradle/
+.acoustic-trial/
 build/
 .cxx/
 local.properties

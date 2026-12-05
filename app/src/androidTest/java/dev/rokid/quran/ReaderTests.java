@@ -106,22 +106,31 @@ public final class ReaderTests extends InstrumentationTestCase {
     return words.toString();
   }
 
-  public void testExpectedWordNeedsALockAndEvidence() throws Exception {
-    Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
-    int first = book.pageFirst[4] - 11; // 2:16
-    int anchor = first + 2;
-    assertEquals(-1, book.locate("الضلالة", -1));
-    assertEquals(anchor + 1, book.locate("الضلالة", anchor));
-    assertEquals(anchor + 1, book.locate("اشتروا الضلا", anchor));
-    assertEquals(-1, book.locate("الضلا", anchor));
-    assertEquals(-1, book.locate("تجارتهم", anchor));
-    assertEquals(first + 10, book.locate(phrase(book, first + 7, 4), anchor));
-    assertEquals(first + 7, book.locate(phrase(book, first + 4, 4), first + 10));
-    assertEquals(first + 11, book.locate("مثلهم", first + 10));
-    assertEquals(-1, book.locate("مثلهم", book.words.size() - 1));
-    int beforeHardship = book.firstWord[94] + 14;
-    // Both 94:5 and 94:6 contain this word in the same phrase.
-    assertEquals(-1, book.locate("العسر", beforeHardship));
+  public void testAcousticEvidenceAfterWhisperLock() throws Exception {
+    var assets = getInstrumentation().getTargetContext().getAssets();
+    Mushaf book = new Mushaf(assets);
+    RecitationSearch search = new RecitationSearch(book, 604);
+    int lock = search.heard("قل هو الله أحد", 0, 1000);
+    assertTrue(lock >= 0);
+    java.util.ArrayList<Integer> displayed = new java.util.ArrayList<>();
+    AcousticAlignment align = new AcousticAlignment(assets, book, search, displayed::add);
+    align.anchor(1000);
+    // Token IDs in the pinned vocabulary. A replayed pre-lock word, silence and
+    // an isolated word from further ahead must all leave the reading row alone.
+    java.nio.FloatBuffer scores = java.nio.FloatBuffer.allocate(1025);
+    java.util.Arrays.fill(scores.array(), -20f);
+    scores.put(59, 0f); // ▁الله
+    align.frame(scores, 0, 900);
+    scores.put(59, -20f).put(1024, 0f);
+    align.frame(scores, 0, 1100);
+    scores.put(1024, -20f).put(245, 0f); // ▁رب
+    align.frame(scores, 0, 1200);
+    assertTrue(displayed.isEmpty());
+    scores.put(245, -20f).put(59, 0f);
+    align.frame(scores, 0, 1400);
+    assertEquals(java.util.List.of(lock + 1), displayed);
+    align.frame(scores, 0, 1480);
+    assertEquals(1, displayed.size());
   }
 
   public void testPrayerPauseUsesCapturedRecitationTime() throws Exception {

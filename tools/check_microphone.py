@@ -121,7 +121,7 @@ def observe(adb, play, audio):
             if not line.startswith("INSTRUMENTATION_STATUS: frame="):
                 continue
             ms, word, label = line.rstrip().split("frame=", 1)[1].split("|", 2)
-            if playback is None and "Mic ready" in label:
+            if playback is None and int(ms) >= 0:
                 playback = worker.submit(play, audio + bytes(3 * 32000))
             frames.append((int(ms), int(word), label))
     if playback is None or not any("OK (1 test)" in line for line in output):
