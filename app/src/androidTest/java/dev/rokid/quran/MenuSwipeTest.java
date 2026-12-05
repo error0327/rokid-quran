@@ -95,6 +95,73 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
         });
   }
 
+  public void testOpenQuranSwipesDuringAndAfterMicrophone() throws Throwable {
+    Mushaf book = new Mushaf(reader.getAssets());
+    android.content.SharedPreferences saved = reader.getSharedPreferences("reader", 0);
+    runTestOnUiThread(
+        () -> {
+          reader.onBackPressed();
+          hud.performClick();
+          assertTrue(label(), label().contains("Swipe to read"));
+        });
+    tapAndWait();
+    runTestOnUiThread(
+        () -> {
+          int page = saved.getInt("page", 1);
+          int direction = page == 604 ? -1 : 1;
+          long t = SystemClock.uptimeMillis();
+          for (int i = 0; i < 24 && saved.getInt("page", 1) == page; i++)
+            swipe(t + i * 80, 40, direction > 0);
+          assertEquals(page + direction, saved.getInt("page", 1));
+          assertFalse(label(), label().contains("Tap for mic"));
+          assertFalse(label(), label().startsWith("Menu"));
+          if (direction > 0) swipe(t + 2000, 40, false);
+          int overlapPage = saved.getInt("page", 1);
+          float overlap = saved.getFloat("offset", 0);
+          assertTrue(overlap > book.bottom[overlapPage]);
+          swipe(t + 2080, 40, false);
+          key(t + 2125, KeyEvent.KEYCODE_DPAD_UP, 0);
+          assertEquals(overlap - .065f, saved.getFloat("offset", 0), .0001f);
+          swipe(t + 2160, 40, true);
+          assertEquals(overlap, saved.getFloat("offset", 0), .0001f);
+        });
+    float beforeStop = saved.getFloat("offset", 0);
+    tapAndWait();
+    runTestOnUiThread(
+        () -> {
+          assertTrue(label(), label().contains("Swipe to read"));
+          assertEquals(beforeStop, saved.getFloat("offset", 0), .0001f);
+          long t = SystemClock.uptimeMillis();
+          swipe(t, 40, false);
+          assertEquals(beforeStop - .065f, saved.getFloat("offset", 0), .0001f);
+          swipe(t + 80, 40, true);
+          assertEquals(beforeStop, saved.getFloat("offset", 0), .0001f);
+          fingerTap(t + 400);
+          fingerTap(t + 500);
+          assertEquals("Menu, Open Quran", label());
+        });
+  }
+
+  public void testReaderDoubleTapOpensMenuWhileListening() throws Throwable {
+    runTestOnUiThread(
+        () -> {
+          reader.onBackPressed();
+          hud.performClick();
+          assertTrue(label(), label().contains("Swipe to read"));
+        });
+    tapAndWait();
+    runTestOnUiThread(
+        () -> {
+          String listening = label();
+          assertFalse(listening, listening.contains("Tap for mic"));
+          long t = SystemClock.uptimeMillis();
+          fingerTap(t);
+          assertEquals(listening, label());
+          fingerTap(t + 100);
+          assertEquals("Menu, Open Quran", label());
+        });
+  }
+
   public void testAppLanguageSelection() throws Throwable {
     runTestOnUiThread(
         () -> {

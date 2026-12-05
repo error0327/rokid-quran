@@ -200,6 +200,10 @@ public final class RecordedRecitation extends InstrumentationTestCase {
       found = ink > 110 && hits > ink * .8;
     }
     assertTrue("Page 4 opening should already be readable alongside page 3", found);
+    getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_LEFT);
+    assertTrue(label(), label().contains("page 3, Following"));
+    getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
+    assertTrue(label(), label().contains("page 3, Following"));
     await("page 4, Following  ·  2:17", 40000);
   }
 

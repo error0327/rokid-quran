@@ -37,7 +37,7 @@ public final class ReaderActivity extends Activity {
 
   private enum PendingTap {
     NONE,
-    MENU_SELECTION,
+    SINGLE_TAP,
     PAUSED_SCROLL,
     RESUME_SCROLL
   }
@@ -240,8 +240,8 @@ public final class ReaderActivity extends Activity {
       reciter = null;
     }
     if (mode == Mode.LISTEN) {
-      offset = book.clamp(page, offset);
-      mode = Mode.READY;
+      normalizeReadingPosition();
+      mode = Mode.MANUAL;
       status = "";
     }
     lock = -1;
@@ -492,21 +492,29 @@ public final class ReaderActivity extends Activity {
           save();
           break;
         }
-        if (mode != Mode.MANUAL) {
+        if (mode == Mode.READY) {
           openMenu();
           return;
         }
-        if (direction > 0 && offset >= book.bottom[page] - .0001f && page < 604) {
-          page++;
-          offset = book.top[page];
-        } else if (direction < 0 && offset <= book.top[page] + .0001f && page > 1) {
-          page--;
-          offset = book.bottom[page];
-        } else offset = book.clamp(page, offset + direction * .065f);
+        if (followScroll != null) followScroll.cancel();
+        offset += direction * .065f;
+        normalizeReadingPosition();
         save();
       }
     }
     refresh();
+  }
+
+  private void normalizeReadingPosition() {
+    // Keep the same printed lines visible when the viewport straddles a page break.
+    if (page > 1 && offset < book.top[page]) {
+      page--;
+      offset += book.pageStride(page);
+    } else if (page < 604 && offset >= book.scrollLimit(page)) {
+      offset -= book.pageStride(page);
+      page++;
+    }
+    offset = Math.max(book.top[page], Math.min(offset, book.scrollLimit(page)));
   }
 
   @Override
@@ -539,8 +547,7 @@ public final class ReaderActivity extends Activity {
       int direction = prev || event.isShiftPressed() ? -1 : 1;
       if (select) {
         if (event.getRepeatCount() == 0) tap();
-      } else if (k == KeyEvent.KEYCODE_TAB
-          || (screen == Screen.READER && (mode == Mode.MANUAL || mode == Mode.OVERVIEW))) {
+      } else if (k == KeyEvent.KEYCODE_TAB || (screen == Screen.READER && mode == Mode.OVERVIEW)) {
         move(direction);
       } else if (!hud.fingerDown) {
         long time = event.getEventTime();
@@ -709,22 +716,21 @@ public final class ReaderActivity extends Activity {
               public boolean onSingleTapUp(android.view.MotionEvent e) {
                 float dx = e.getX() - downX, dy = e.getY() - downY;
                 if (Math.max(Math.abs(dx), Math.abs(dy)) < getWidth() * .055f) {
-                  if (screen != Screen.READER && screen != Screen.SURAHS) {
-                    pendingTap = PendingTap.MENU_SELECTION;
-                  } else if (screen == Screen.READER && mode == Mode.PAUSED) {
+                  if (screen == Screen.READER && mode == Mode.PAUSED) {
                     pendingTap = PendingTap.RESUME_SCROLL;
                   } else if (screen == Screen.READER && mode == Mode.SILENT) {
                     performClick();
                     pendingTap = PendingTap.PAUSED_SCROLL;
-                  } else performClick();
+                  } else if (screen == Screen.SURAHS) performClick();
+                  else pendingTap = PendingTap.SINGLE_TAP;
                 }
                 return true;
               }
 
               @Override
               public boolean onSingleTapConfirmed(MotionEvent e) {
-                if (pendingTap == PendingTap.MENU_SELECTION
-                    || pendingTap == PendingTap.RESUME_SCROLL) performClick();
+                if (pendingTap == PendingTap.SINGLE_TAP || pendingTap == PendingTap.RESUME_SCROLL)
+                  performClick();
                 pendingTap = PendingTap.NONE;
                 return true;
               }
