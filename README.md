@@ -2,7 +2,7 @@
 
 Quran 0.1.24 is a standalone, offline Android reader for the Rokid glasses. It includes the 604-page Madinah Hafs mushaf, all 114 surahs, and a local Arabic recitation recognizer. The reader shows the glasses battery level beside the surah name. The application requests microphone access and has no Internet permission.
 
-This research branch builds 0.1.28-acoustic-trial. While the microphone listens, a live waveform appears at the bottom right in English and the bottom left in Arabic. Whisper finds the passage, then a streaming acoustic model follows the printed words. [Speaker playback on the glasses](docs/glasses-microphone-follow.md) · [Original acoustic trial](docs/acoustic-word-trial.md)
+This research branch builds 0.1.29-acoustic-trial. While the microphone listens, a live waveform appears at the bottom right in English and the bottom left in Arabic. Whisper finds the passage, then a streaming acoustic model follows the printed words. [Speaker playback on the glasses](docs/glasses-microphone-follow.md) · [Original acoustic trial](docs/acoustic-word-trial.md)
 
 ## Reading on the glasses
 
@@ -22,6 +22,8 @@ See the emulator views of [four-line recitation tracking](design/screenshots/voi
 ## Build
 
 Clone with `git clone --recurse-submodules`, or run `git submodule update --init --recursive` in an existing clone. Use JDK 17, Android SDK 35, NDK 28.2.13676358 and CMake 3.22.1. For the acoustic trial, run `python tools/prepare_acoustic_trial.py` with Python 3.11 or later to fetch and verify the model assets and ONNX Runtime. Run `gradlew.bat :app:assembleDebug` on Windows. The installable output is `app/build/outputs/apk/debug/Quran.apk` with 32-bit ARM, 64-bit ARM, and x86-64 libraries.
+
+The 0.1.29 APK is 274.4 MB, below the Hi Rokid transfer limit of 300 MB. Android extracts the native libraries for the device’s CPU during installation. Both recitation models are included for offline use.
 
 ## Sources
 

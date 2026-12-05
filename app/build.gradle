@@ -8,8 +8,8 @@ android {
         applicationId 'dev.rokid.quran'
         minSdk 29
         targetSdk 32
-        versionCode 29
-        versionName '0.1.28-acoustic-trial'
+        versionCode 30
+        versionName '0.1.29-acoustic-trial'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
         externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static'; cppFlags '-std=c++17' } }
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
@@ -17,6 +17,8 @@ android {
     externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1' } }
     sourceSets.main.assets.srcDir(rootProject.file('.acoustic-trial/assets'))
     androidResources { noCompress += ['bin', 'webp', 'onnx'] }
+    // Android extracts the compressed native libraries for the device's ABI at installation.
+    packaging { jniLibs { useLegacyPackaging = true } }
     useLibrary 'android.test.runner'
     useLibrary 'android.test.base'
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
