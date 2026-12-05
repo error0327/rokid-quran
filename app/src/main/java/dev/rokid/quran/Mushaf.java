@@ -19,7 +19,7 @@ final class Mushaf {
   final String[] names = new String[115], arabic = new String[115];
   final int[] firstWord = new int[115], pageFirst = new int[605];
   final float[] top = new float[605], bottom = new float[605];
-  static final float WINDOW = .27f;
+  static final float WINDOW = .3375f;
   static final float PAGE_GAP = .032f;
 
   Mushaf(AssetManager assets) throws IOException {

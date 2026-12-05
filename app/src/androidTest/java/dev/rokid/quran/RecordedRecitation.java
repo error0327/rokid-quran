@@ -255,7 +255,7 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     await("page 4, Following  ·  2:17", 40000);
   }
 
-  public void testRecitedLineIsSecondWithTwoLinesAhead() throws Exception {
+  public void testRecitedLineIsSecondWithThreeLinesAhead() throws Exception {
     play(read(new File(activity.getFilesDir(), "qa-2-6-3.pcm")));
     await("page 3, Following  ·  2:6", 20000);
     SystemClock.sleep(400); // Allow the first visual scroll to settle.
@@ -263,7 +263,7 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     assertFollowingRows(new Mushaf(activity.getAssets()), position);
   }
 
-  public void testFourRowsAtBookEdgesAndInsidePageLongAyah() throws Exception {
+  public void testFiveRowsAtBookEdgesAndInsidePageLongAyah() throws Exception {
     Mushaf book = new Mushaf(activity.getAssets());
     play(new short[0]);
     int middle = book.lines.get(book.lineAt(book.pageFirst[48]) + 7).firstWord();
@@ -287,7 +287,7 @@ public final class RecordedRecitation extends InstrumentationTestCase {
           activity.followAt(start);
           ValueAnimator first = scrollAnimation();
           first.setCurrentFraction(0);
-          assertSameStrip(manual, top, drawHudFrame(), top, 192);
+          assertSameStrip(manual, top, drawHudFrame(), top, 240);
           first.end();
 
           Bitmap before = drawHudFrame();
@@ -297,14 +297,14 @@ public final class RecordedRecitation extends InstrumentationTestCase {
           move.setCurrentFraction(.5f);
           Bitmap middle = drawHudFrame();
           // Half of a two-line scroll moves the same printed ink up exactly one row.
-          assertSameStrip(before, top + 48, middle, top, 144);
+          assertSameStrip(before, top + 48, middle, top, 192);
           activity.followAt(twoAhead + 1);
           assertSame(move, scrollAnimation());
           activity.followAt(book.lines.get(seam + 2).firstWord());
           ValueAnimator retargeted = scrollAnimation();
           assertNotSame(move, retargeted);
           retargeted.setCurrentFraction(0);
-          assertSameStrip(middle, top, drawHudFrame(), top, 192);
+          assertSameStrip(middle, top, drawHudFrame(), top, 240);
           retargeted.end();
         });
     assertFollowingRows(book, book.lines.get(seam + 2).firstWord());
@@ -334,7 +334,7 @@ public final class RecordedRecitation extends InstrumentationTestCase {
         lit > 100 && changed < lit * .01);
   }
 
-  public void testFourRowHudKeepsEmptyPixelsBlackWithFocus() throws Exception {
+  public void testFiveRowHudKeepsEmptyPixelsBlackWithFocus() throws Exception {
     Mushaf book = new Mushaf(activity.getAssets());
     play(new short[0]);
     int height = activity.getSharedPreferences("reader", 0).getInt("height", 0);
@@ -376,7 +376,7 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     Bitmap frame = hudFrame();
     int panelY = 220 + activity.getSharedPreferences("reader", 0).getInt("height", 0) * 17;
     int current = book.lineAt(position);
-    for (int row = 0; row < 4; row++) {
+    for (int row = 0; row < 5; row++) {
       int index = current - 1 + row;
       if (index < 0 || index >= book.lines.size()) {
         for (int y = panelY + row * 48; y < panelY + (row + 1) * 48; y += 2)
@@ -445,8 +445,8 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     Bitmap plain = hudFrame();
     int height = activity.getSharedPreferences("reader", 0).getInt("height", 0);
     int top = 220 + height * 17;
-    Bitmap followedPage = Bitmap.createBitmap(following, 12, top, 446, 192);
-    Bitmap plainPage = Bitmap.createBitmap(plain, 12, top, 446, 192);
+    Bitmap followedPage = Bitmap.createBitmap(following, 12, top, 446, 240);
+    Bitmap plainPage = Bitmap.createBitmap(plain, 12, top, 446, 240);
     assertTrue(
         "Recitation must preserve every pixel of the printed text", followedPage.sameAs(plainPage));
   }

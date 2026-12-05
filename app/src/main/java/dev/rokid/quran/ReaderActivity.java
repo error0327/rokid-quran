@@ -113,7 +113,8 @@ public final class ReaderActivity extends Activity {
   private float offset;
   private String status;
   private Reciter reciter;
-  private static final int ROW_HEIGHT = 48, ROW_COUNT = 4;
+  private static final int ROW_HEIGHT = 48, ROW_COUNT = 5;
+  private static final int READER_FOOTER_Y = 220 + ROW_COUNT * ROW_HEIGHT + 46;
   private int followedLine = -1;
   private float displayedLine;
   private ValueAnimator followScroll;
@@ -375,7 +376,7 @@ public final class ReaderActivity extends Activity {
     followScroll.addUpdateListener(
         a -> {
           displayedLine = (float) a.getAnimatedValue();
-          // At acquisition, blend the free-scrolled page into the fitted four-row layout.
+          // At acquisition, blend the free-scrolled page into the fitted reading rows.
           if (outgoingPanel != null && Math.abs(target - scrollStart) < ROW_COUNT)
             outgoingPaint.setAlpha(Math.round(255 * (1 - a.getAnimatedFraction())));
           hud.invalidate();
@@ -916,7 +917,7 @@ public final class ReaderActivity extends Activity {
       drawPageHeader(c, displayedSurah(), 18, 191, 21);
       if (followedLine >= 0) {
         drawFollowingLines(c);
-        label(c, footer(), 18, 458, 19, quiet, Paint.Align.LEFT);
+        label(c, footer(), 18, READER_FOOTER_Y, 19, quiet, Paint.Align.LEFT);
         return;
       }
       float extraHeight = 0;
@@ -941,6 +942,8 @@ public final class ReaderActivity extends Activity {
           extraHeight =
               Math.max(0, reveal) * Math.max(0, Math.min(.13f, heading - .05f)) * scaledHeight;
         }
+        // Keep the page-turn preview and its footer inside the shifted HUD.
+        extraHeight = Math.min(extraHeight, 632 - height * 17 - READER_FOOTER_Y);
         c.save();
         c.clipRect(12, 220, 458, 220 + destHeight + extraHeight);
         drawPageSlice(c, firstPage, start, 220, end);
@@ -969,7 +972,7 @@ public final class ReaderActivity extends Activity {
         float mark = Math.max(0, Math.min(1 - Mushaf.WINDOW, offset)) * destHeight;
         c.drawRect(466, 220 + mark, 469, 220 + mark + destHeight * Mushaf.WINDOW, paint);
       }
-      label(c, footer(), 18, 458 + extraHeight, 19, quiet, Paint.Align.LEFT);
+      label(c, footer(), 18, READER_FOOTER_Y + extraHeight, 19, quiet, Paint.Align.LEFT);
     }
 
     private Bitmap captureReadingPanel() {

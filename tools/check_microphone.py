@@ -159,7 +159,7 @@ def compare_word_timing(timing_file, verses, ends, index, frames, viewport):
                 if view >= 0:
                     _, displayed, top = viewport[view]
                     # Conservative: the numbered next-page preview is extra visible area.
-                    visible.append(displayed == page and top <= line <= top + 0.27)
+                    visible.append(displayed == page and top <= line <= top + 0.3375)
     return {
         "timed_samples_after_lock": len(errors),
         "median_words_behind": median(errors) if errors else None,
