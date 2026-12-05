@@ -95,6 +95,109 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     return samples;
   }
 
+  /** Replay a named 16 kHz fixture in real time on either the emulator or the glasses. */
+  public void testTimedFollowReplay() throws Exception {
+    android.os.Bundle args =
+        ((android.test.InstrumentationTestRunner) getInstrumentation()).getArguments();
+    String clip = args.getString("clip");
+    if (clip == null) return;
+    if (!"global".equals(args.getString("scope"))) selectPageThree();
+    short[] pcm = read(new File(activity.getFilesDir(), clip + ".pcm"));
+    CountDownLatch ready = new CountDownLatch(1);
+    long[] start = new long[1];
+    int[] sent = new int[1];
+    try {
+      getInstrumentation()
+          .runOnMainSync(
+              () ->
+                  activity.startListening(
+                      block -> {
+                        try {
+                          ready.await();
+                        } catch (InterruptedException e) {
+                          Thread.currentThread().interrupt();
+                          return -1;
+                        }
+                        int n = Math.min(block.length, Math.max(0, pcm.length - sent[0]));
+                        if (n > 0) System.arraycopy(pcm, sent[0], block, 0, n);
+                        Arrays.fill(block, n, block.length, (short) 0);
+                        sent[0] += block.length;
+                        long delay = start[0] + sent[0] / 16 - SystemClock.elapsedRealtime();
+                        if (delay > 0) SystemClock.sleep(delay);
+                        return block.length;
+                      }));
+      await("Mic ready", 30000);
+      // Save the exact decoder evidence so both matchers can also be scored on identical windows.
+      java.lang.reflect.Field reciterField = ReaderActivity.class.getDeclaredField("reciter");
+      reciterField.setAccessible(true);
+      Reciter reciter = (Reciter) reciterField.get(activity);
+      java.lang.reflect.Field listenerField = Reciter.class.getDeclaredField("events");
+      listenerField.setAccessible(true);
+      Reciter.Listener delegate = (Reciter.Listener) listenerField.get(reciter);
+      StringBuffer hypotheses = new StringBuffer();
+      listenerField.set(
+          reciter,
+          new Reciter.Listener() {
+            public void status(String value) {
+              delegate.status(value);
+            }
+
+            public void error(String value) {
+              delegate.error(value);
+            }
+
+            public boolean heard(String value, long begin, long end) {
+              hypotheses
+                  .append(SystemClock.elapsedRealtime() - start[0])
+                  .append('|')
+                  .append(begin)
+                  .append('|')
+                  .append(end)
+                  .append('|')
+                  .append(value.replace('\n', ' '))
+                  .append('\n');
+              return delegate.heard(value, begin, end);
+            }
+          });
+      java.lang.reflect.Field display = ReaderActivity.class.getDeclaredField("displayedLine");
+      display.setAccessible(true);
+      java.lang.reflect.Field lock = ReaderActivity.class.getDeclaredField("lock");
+      lock.setAccessible(true);
+      int[] frame = new int[2];
+      int lastWord = -1, lastLine = -1;
+      start[0] = SystemClock.elapsedRealtime();
+      ready.countDown();
+      while (SystemClock.elapsedRealtime() - start[0] < pcm.length / 16 + 3500) {
+        getInstrumentation()
+            .runOnMainSync(
+                () -> {
+                  try {
+                    frame[0] = lock.getInt(activity);
+                    frame[1] = Math.round(display.getFloat(activity));
+                  } catch (IllegalAccessException e) {
+                    throw new AssertionError(e);
+                  }
+                });
+        if (frame[0] >= 0 && (frame[0] != lastWord || frame[1] != lastLine)) {
+          lastWord = frame[0];
+          lastLine = frame[1];
+          android.os.Bundle event = new android.os.Bundle();
+          event.putString(
+              "follow",
+              (SystemClock.elapsedRealtime() - start[0]) + "," + lastWord + "," + lastLine);
+          getInstrumentation().sendStatus(1, event);
+        }
+        SystemClock.sleep(25);
+      }
+      android.os.Bundle trace = new android.os.Bundle();
+      trace.putString("hypotheses", hypotheses.toString());
+      getInstrumentation().sendStatus(1, trace);
+      assertTrue("No passage acquired during " + clip + ": " + label(), lastWord >= 0);
+    } finally {
+      ready.countDown();
+    }
+  }
+
   public void testSilenceReportsNoMicSignalAndHoldsPage() {
     String page = label().split(", Tap for mic")[0];
     play(new short[0]);
@@ -104,19 +207,26 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     await("Tap for mic", 1500);
   }
 
-  public void testSelectedPageHoldsThenReacquiresAfterPrayerPause() throws Exception {
+  private void selectPageThree() {
     getInstrumentation().runOnMainSync(activity::onBackPressed);
-    int tab = android.view.KeyEvent.KEYCODE_TAB;
-    getInstrumentation().sendKeyDownUpSync(tab);
+    Runnable tab =
+        () ->
+            activity.dispatchKeyEvent(
+                new android.view.KeyEvent(
+                    android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_TAB));
+    getInstrumentation().runOnMainSync(tab);
     getInstrumentation().runOnMainSync(() -> hud.performClick());
     for (int i = 0; i < 114 && !label().startsWith("Surahs, 2,"); i++)
-      getInstrumentation().sendKeyDownUpSync(tab);
+      getInstrumentation().runOnMainSync(tab);
     assertTrue(label(), label().startsWith("Surahs, 2,"));
     getInstrumentation().runOnMainSync(() -> hud.performClick());
     for (int i = 0; i < 24 && !label().contains("page 3,"); i++)
-      getInstrumentation().sendKeyDownUpSync(tab);
+      getInstrumentation().runOnMainSync(tab);
     assertTrue(label(), label().contains("page 3,"));
+  }
 
+  public void testSelectedPageHoldsThenReacquiresAfterPrayerPause() throws Exception {
+    selectPageThree();
     short[] ikhlas = read(new File(activity.getFilesDir(), "qa-112-1-604.pcm"));
     short[] baqarah = read(new File(activity.getFilesDir(), "qa-2-6-3.pcm"));
     int chosen = ikhlas.length + 16000 * 5;

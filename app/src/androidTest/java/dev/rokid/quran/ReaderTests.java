@@ -106,6 +106,24 @@ public final class ReaderTests extends InstrumentationTestCase {
     return words.toString();
   }
 
+  public void testExpectedWordNeedsALockAndEvidence() throws Exception {
+    Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
+    int first = book.pageFirst[4] - 11; // 2:16
+    int anchor = first + 2;
+    assertEquals(-1, book.locate("الضلالة", -1));
+    assertEquals(anchor + 1, book.locate("الضلالة", anchor));
+    assertEquals(anchor + 1, book.locate("اشتروا الضلا", anchor));
+    assertEquals(-1, book.locate("الضلا", anchor));
+    assertEquals(-1, book.locate("تجارتهم", anchor));
+    assertEquals(first + 10, book.locate(phrase(book, first + 7, 4), anchor));
+    assertEquals(first + 7, book.locate(phrase(book, first + 4, 4), first + 10));
+    assertEquals(first + 11, book.locate("مثلهم", first + 10));
+    assertEquals(-1, book.locate("مثلهم", book.words.size() - 1));
+    int beforeHardship = book.firstWord[94] + 14;
+    // Both 94:5 and 94:6 contain this word in the same phrase.
+    assertEquals(-1, book.locate("العسر", beforeHardship));
+  }
+
   public void testPrayerPauseUsesCapturedRecitationTime() throws Exception {
     Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
     RecitationSearch search = new RecitationSearch(book, 604);
