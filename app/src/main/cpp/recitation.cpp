@@ -37,8 +37,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_dev_rokid_quran_Reciter_decode(JNIEnv 
     p.n_threads = std::min(4u, std::max(1u, std::thread::hardware_concurrency()));
     p.temperature_inc = 0;
     p.greedy.best_of = 1;
-    // Bound time spent generating repetitions on clipped or unclear audio.
-    p.max_tokens = std::min(56, 8 + size * 7 / WHISPER_SAMPLE_RATE);
+    // Vocalized Arabic can use several tokens per word. Allow a fast reciter
+    // to finish the window while still bounding repetitive output on unclear audio.
+    p.max_tokens = std::min(88, 12 + size * 12 / WHISPER_SAMPLE_RATE);
     p.audio_ctx = std::min(1500, size / 320 + 64);
     p.abort_callback = [](void *user) { return static_cast<Engine *>(user)->stopped.load(); };
     p.abort_callback_user_data = engine;

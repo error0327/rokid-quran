@@ -1,4 +1,14 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-dependencyResolutionManagement { repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS; repositories { google(); mavenCentral() } }
+dependencyResolutionManagement {
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories {
+        google()
+        mavenCentral()
+        maven {
+            url = uri('https://jitpack.io')
+            content { includeGroup('com.github.gkonovalov.android-vad') }
+        }
+    }
+}
 rootProject.name = 'Quran'
 include ':app'

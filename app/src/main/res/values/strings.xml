@@ -51,6 +51,11 @@
     <string name="mic_unavailable">"Microphone unavailable"</string>
     <string name="mic_disconnected">"Microphone disconnected"</string>
     <string name="mic_sensitivity">"Microphone sensitivity"</string>
+    <string name="audio_source">Audio source</string>
+    <string name="sensitivity_low">Low</string>
+    <string name="sensitivity_normal">Normal</string>
+    <string name="sensitivity_high">High</string>
+    <string name="sensitivity_super_high">Super high</string>
     <string name="personal_reading">"Personal reading"</string>
     <string name="hall_reading">"Open hall reading"</string>
     <string name="room_channels">"Room %1$d ch"</string>

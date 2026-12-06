@@ -51,6 +51,11 @@
     <string name="mic_unavailable">"الميكروفون غير متاح"</string>
     <string name="mic_disconnected">"انقطع اتصال الميكروفون"</string>
     <string name="mic_sensitivity">"حساسية الميكروفون"</string>
+    <string name="audio_source">مصدر الصوت</string>
+    <string name="sensitivity_low">منخفضة</string>
+    <string name="sensitivity_normal">عادية</string>
+    <string name="sensitivity_high">عالية</string>
+    <string name="sensitivity_super_high">عالية جدًا</string>
     <string name="personal_reading">"التلاوة الشخصية"</string>
     <string name="hall_reading">"التلاوة في قاعة عامة"</string>
     <string name="room_channels">"التقاط القاعة · %1$d قنوات"</string>

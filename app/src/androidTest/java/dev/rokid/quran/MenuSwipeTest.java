@@ -95,6 +95,72 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
         });
   }
 
+  public void testOpenQuranSwipesDuringAndAfterMicrophone() throws Throwable {
+    Mushaf book = new Mushaf(reader.getAssets());
+    android.content.SharedPreferences saved = reader.getSharedPreferences("reader", 0);
+    runTestOnUiThread(
+        () -> {
+          reader.onBackPressed();
+          hud.performClick();
+          assertTrue(label(), label().contains("Swipe to read"));
+        });
+    tapAndWait();
+    runTestOnUiThread(
+        () -> {
+          int page = saved.getInt("page", 1);
+          int direction = page == 604 ? -1 : 1;
+          long t = SystemClock.uptimeMillis();
+          for (int i = 0; i < 24 && saved.getInt("page", 1) == page; i++)
+            swipe(t + i * 80, 40, direction > 0);
+          assertEquals(page + direction, saved.getInt("page", 1));
+          assertFalse(label(), label().contains("Tap for mic"));
+          assertFalse(label(), label().startsWith("Menu"));
+          if (direction > 0) swipe(t + 2000, 40, false);
+          int last = book.lineAt(book.pageFirst[saved.getInt("page", 1) + 1]) - 1;
+          assertEquals(last, saved.getInt("line", -1));
+          swipe(t + 2080, 40, false);
+          key(t + 2125, KeyEvent.KEYCODE_DPAD_UP, 0);
+          assertEquals(last - 1, saved.getInt("line", -1));
+          swipe(t + 2160, 40, true);
+          assertEquals(last, saved.getInt("line", -1));
+        });
+    int beforeStop = saved.getInt("line", -1);
+    tapAndWait();
+    runTestOnUiThread(
+        () -> {
+          assertTrue(label(), label().contains("Swipe to read"));
+          assertEquals(beforeStop, saved.getInt("line", -1));
+          long t = SystemClock.uptimeMillis();
+          swipe(t, 40, false);
+          assertEquals(beforeStop - 1, saved.getInt("line", -1));
+          swipe(t + 80, 40, true);
+          assertEquals(beforeStop, saved.getInt("line", -1));
+          fingerTap(t + 400);
+          fingerTap(t + 500);
+          assertEquals("Menu, Open Quran", label());
+        });
+  }
+
+  public void testReaderDoubleTapOpensMenuWhileListening() throws Throwable {
+    runTestOnUiThread(
+        () -> {
+          reader.onBackPressed();
+          hud.performClick();
+          assertTrue(label(), label().contains("Swipe to read"));
+        });
+    tapAndWait();
+    runTestOnUiThread(
+        () -> {
+          String listening = label();
+          assertFalse(listening, listening.contains("Tap for mic"));
+          long t = SystemClock.uptimeMillis();
+          fingerTap(t);
+          assertEquals(listening, label());
+          fingerTap(t + 100);
+          assertEquals("Menu, Open Quran", label());
+        });
+  }
+
   public void testAppLanguageSelection() throws Throwable {
     runTestOnUiThread(
         () -> {
@@ -120,6 +186,46 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
           hud.performClick();
           assertEquals("App language, English", label());
           assertEquals("en", reader.getSharedPreferences("reader", 0).getString("language", ""));
+        });
+  }
+
+  public void testAudioSourceAndSensitivityAreIndependent() throws Throwable {
+    runTestOnUiThread(
+        () -> {
+          reader.onBackPressed();
+          long t = SystemClock.uptimeMillis();
+          for (int i = 0; i < 3; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
+          hud.performClick();
+          assertEquals("Display, Height -5", label());
+          hud.performClick();
+          hud.performClick();
+          assertEquals("Move up, Height -5", label());
+          reader.onBackPressed();
+          for (int i = 0; i < 3; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
+          assertEquals("Audio source, Personal reading", label());
+          hud.performClick();
+          key(t, KeyEvent.KEYCODE_TAB, 0);
+          hud.performClick();
+          assertEquals("Audio source, Open hall reading", label());
+          key(t, KeyEvent.KEYCODE_TAB, 0);
+          assertEquals("Microphone sensitivity, High", label());
+          String[] levels = {"Super high", "Low", "Normal", "High"};
+          int[] saved = {3, 0, 1, 2};
+          for (int i = 0; i < levels.length; i++) {
+            hud.performClick();
+            key(t, KeyEvent.KEYCODE_TAB, 0);
+            hud.performClick();
+            assertEquals("Microphone sensitivity, " + levels[i], label());
+            assertEquals(
+                saved[i], reader.getSharedPreferences("reader", 0).getInt("micSensitivity", -1));
+            assertTrue(reader.getSharedPreferences("reader", 0).getBoolean("openHall", false));
+          }
+          swipe(t + 100, 45, false);
+          assertEquals("Audio source, Open hall reading", label());
+          hud.performClick();
+          key(t, KeyEvent.KEYCODE_TAB, 0);
+          hud.performClick();
+          assertEquals("Audio source, Personal reading", label());
         });
   }
 
@@ -184,8 +290,8 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
             key(t, KeyEvent.KEYCODE_TAB, 0);
           assertEquals(1, surah());
           hud.performClick();
-          // Four manual steps from Al-Fatihah's opening reach its last reading window.
-          for (int i = 0; i < 4; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
+          // Start Silent at the last readable window of Al-Fatihah.
+          for (int i = 1; i < book.lineAt(book.pageFirst[2]); i++) key(t, KeyEvent.KEYCODE_TAB, 0);
           assertTrue(label(), label().contains("page 1,"));
           reader.onBackPressed();
           selectSilentScroll();
