@@ -116,26 +116,25 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
           assertFalse(label(), label().contains("Tap for mic"));
           assertFalse(label(), label().startsWith("Menu"));
           if (direction > 0) swipe(t + 2000, 40, false);
-          int overlapPage = saved.getInt("page", 1);
-          float overlap = saved.getFloat("offset", 0);
-          assertTrue(overlap > book.bottom[overlapPage]);
+          int last = book.lineAt(book.pageFirst[saved.getInt("page", 1) + 1]) - 1;
+          assertEquals(last, saved.getInt("line", -1));
           swipe(t + 2080, 40, false);
           key(t + 2125, KeyEvent.KEYCODE_DPAD_UP, 0);
-          assertEquals(overlap - .065f, saved.getFloat("offset", 0), .0001f);
+          assertEquals(last - 1, saved.getInt("line", -1));
           swipe(t + 2160, 40, true);
-          assertEquals(overlap, saved.getFloat("offset", 0), .0001f);
+          assertEquals(last, saved.getInt("line", -1));
         });
-    float beforeStop = saved.getFloat("offset", 0);
+    int beforeStop = saved.getInt("line", -1);
     tapAndWait();
     runTestOnUiThread(
         () -> {
           assertTrue(label(), label().contains("Swipe to read"));
-          assertEquals(beforeStop, saved.getFloat("offset", 0), .0001f);
+          assertEquals(beforeStop, saved.getInt("line", -1));
           long t = SystemClock.uptimeMillis();
           swipe(t, 40, false);
-          assertEquals(beforeStop - .065f, saved.getFloat("offset", 0), .0001f);
+          assertEquals(beforeStop - 1, saved.getInt("line", -1));
           swipe(t + 80, 40, true);
-          assertEquals(beforeStop, saved.getFloat("offset", 0), .0001f);
+          assertEquals(beforeStop, saved.getInt("line", -1));
           fingerTap(t + 400);
           fingerTap(t + 500);
           assertEquals("Menu, Open Quran", label());
@@ -291,8 +290,8 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
             key(t, KeyEvent.KEYCODE_TAB, 0);
           assertEquals(1, surah());
           hud.performClick();
-          // Four manual steps from Al-Fatihah's opening reach its last reading window.
-          for (int i = 0; i < 4; i++) key(t, KeyEvent.KEYCODE_TAB, 0);
+          // Start Silent at the last readable window of Al-Fatihah.
+          for (int i = 1; i < book.lineAt(book.pageFirst[2]); i++) key(t, KeyEvent.KEYCODE_TAB, 0);
           assertTrue(label(), label().contains("page 1,"));
           reader.onBackPressed();
           selectSilentScroll();

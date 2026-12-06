@@ -168,6 +168,11 @@ public final class ReaderActivity extends Activity {
                       if (isDestroyed()) return;
                       book = loaded;
                       offset = Math.max(book.top[page], Math.min(offset, book.scrollLimit(page)));
+                      int savedLine = prefs.getInt("line", -1);
+                      if (savedLine >= 0
+                          && savedLine < book.lines.size()
+                          && book.lines.get(savedLine).page() == page)
+                        displayedLine = followedLine = savedLine;
                       status = "";
                       refresh();
                     });
@@ -246,6 +251,7 @@ public final class ReaderActivity extends Activity {
       prefs
           .edit()
           .putInt("page", page)
+          .putInt("line", followedLine)
           .putFloat("offset", offset)
           .putInt("height", height)
           .putInt("surah", preferredSurah)
@@ -260,7 +266,6 @@ public final class ReaderActivity extends Activity {
       reciter = null;
     }
     if (mode == Mode.LISTEN) {
-      normalizeReadingPosition();
       mode = Mode.MANUAL;
       status = "";
     }
@@ -279,6 +284,7 @@ public final class ReaderActivity extends Activity {
 
   void startListening(Reciter.Input source) {
     stopMic();
+    alignReadingLines();
     screen = Screen.READER;
     mode = Mode.LISTEN;
     status = ui.getString(R.string.opening_mic);
@@ -346,42 +352,43 @@ public final class ReaderActivity extends Activity {
     Mushaf.Word word = book.words.get(next);
     scrollToLine(book.lineAt(next));
     lock = next;
-    page = word.page();
     preferredSurah = word.surah();
-    // Keep manual scrolling and a later launch close to the visible line.
+    status = ui.getString(R.string.following, word.surah(), word.ayah());
+    refresh();
+  }
+
+  private void alignReadingLines() {
+    if (followedLine >= 0) return;
+    // Older bookmarks and Silent store a page offset. Start at the first visible printed line.
+    int line = book.lineAt(book.pageFirst[page]);
+    while (line + 1 < book.lines.size()
+        && book.lines.get(line + 1).page() == page
+        && book.words.get(book.lines.get(line).firstWord()).y() < offset) line++;
+    displayedLine = followedLine = line;
+  }
+
+  private void updateReadingPosition() {
+    page = book.lines.get(followedLine).page();
+    // Silent auto-scroll still uses the top of the visible window in page coordinates.
     Mushaf.PrintedLine first = book.lines.get(Math.max(0, followedLine - 1));
     Bitmap current = pageImage(page);
     offset =
         first.page() == page && current != null
             ? book.clamp(page, first.topPx() / (float) current.getHeight())
             : book.top[page];
-    status = ui.getString(R.string.following, word.surah(), word.ayah());
-    refresh();
   }
 
   private void scrollToLine(int target) {
     if (target == followedLine) return;
-    float distance;
-    if (followedLine >= 0) {
-      distance = target - displayedLine;
-    } else {
-      // Locate the matched strip in the manual viewport before changing page or offset.
-      Mushaf.PrintedLine line = book.lines.get(target);
-      if (line.page() == page && bitmap != null) {
-        float sourceCenter = (line.topPx() + line.bottomPx()) / 2f;
-        float panelY = (sourceCenter - offset * bitmap.getHeight()) * 446f / bitmap.getWidth();
-        distance = panelY / ROW_HEIGHT - 1.5f;
-      } else {
-        distance = line.page() < page ? -ROW_COUNT : ROW_COUNT;
-      }
-    }
+    float distance = target - displayedLine;
     // Nearby matches share real printed lines. For a new passage, slide one screenful
     // directly from the visible text into its destination without rendering intervening pages.
-    boolean capture = followedLine < 0 || outgoingPanel != null || Math.abs(distance) > ROW_COUNT;
+    boolean capture = outgoingPanel != null || Math.abs(distance) > ROW_COUNT;
     Bitmap outgoing = capture ? hud.captureReadingPanel() : null;
     finishFollowScroll();
     distance = Math.max(-ROW_COUNT, Math.min(ROW_COUNT, distance));
     followedLine = target;
+    updateReadingPosition();
     displayedLine = scrollStart = target - distance;
     outgoingPanel = outgoing;
     outgoingPaint.setAlpha(255);
@@ -391,7 +398,7 @@ public final class ReaderActivity extends Activity {
     followScroll.addUpdateListener(
         a -> {
           displayedLine = (float) a.getAnimatedValue();
-          // At acquisition, blend the free-scrolled page into the fitted four-row layout.
+          // Blend out a long jump interrupted by a nearby match or swipe.
           if (outgoingPanel != null && Math.abs(target - scrollStart) < ROW_COUNT)
             outgoingPaint.setAlpha(Math.round(255 * (1 - a.getAnimatedFraction())));
           hud.invalidate();
@@ -435,7 +442,6 @@ public final class ReaderActivity extends Activity {
     mode = Mode.READY;
     surahPageSelected = false;
     finishFollowScroll();
-    followedLine = -1;
     screen = Screen.MENU;
     menu = 0;
     status = "";
@@ -444,6 +450,7 @@ public final class ReaderActivity extends Activity {
   }
 
   private void silent() {
+    followedLine = -1;
     screen = Screen.READER;
     mode = Mode.SILENT;
     lastFrame = SystemClock.uptimeMillis();
@@ -473,6 +480,7 @@ public final class ReaderActivity extends Activity {
       case MENU -> {
         switch (menu) {
           case 0 -> {
+            alignReadingLines();
             mode = Mode.MANUAL;
             screen = Screen.READER;
           }
@@ -486,17 +494,17 @@ public final class ReaderActivity extends Activity {
             setting = 0;
           }
           case 4 -> {
+            followedLine = -1;
             screen = Screen.READER;
             mode = Mode.OVERVIEW;
           }
         }
       }
       case SURAHS -> {
-        Mushaf.Word start = book.words.get(book.firstWord[surah]);
         surahPageSelected = true;
         preferredSurah = surah;
-        page = start.page();
-        offset = book.clamp(page, start.y() - .18f);
+        displayedLine = followedLine = book.lineAt(book.firstWord[surah]);
+        updateReadingPosition();
         mode = Mode.MANUAL;
         screen = Screen.READER;
         save();
@@ -564,26 +572,14 @@ public final class ReaderActivity extends Activity {
           openMenu();
           return;
         }
-        finishFollowScroll();
-        followedLine = -1;
-        offset += direction * .065f;
-        normalizeReadingPosition();
+        // Count from the pending destination, but animate from the current frame.
+        int target = followedLine + direction;
+        if (target < 0 || target >= book.lines.size()) return;
+        scrollToLine(target);
         save();
       }
     }
     refresh();
-  }
-
-  private void normalizeReadingPosition() {
-    // Keep the same printed lines visible when the viewport straddles a page break.
-    if (page > 1 && offset < book.top[page]) {
-      page--;
-      offset += book.pageStride(page);
-    } else if (page < 604 && offset >= book.scrollLimit(page)) {
-      offset -= book.pageStride(page);
-      page++;
-    }
-    offset = Math.max(book.top[page], Math.min(offset, book.scrollLimit(page)));
   }
 
   @Override
@@ -720,7 +716,13 @@ public final class ReaderActivity extends Activity {
   }
 
   private int displayedSurah() {
-    if (lock >= 0 && book.words.get(lock).page() == page) return book.words.get(lock).surah();
+    if (followedLine >= 0) {
+      int word =
+          lock >= 0 && book.lineAt(lock) == followedLine
+              ? lock
+              : book.lines.get(followedLine).firstWord();
+      return book.words.get(word).surah();
+    }
     if (preferredSurah >= 1 && preferredSurah <= 114) {
       Mushaf.Word start = book.words.get(book.firstWord[preferredSurah]);
       if (start.page() == page && start.y() >= offset && start.y() < offset + Mushaf.WINDOW)
@@ -947,10 +949,6 @@ public final class ReaderActivity extends Activity {
         float destHeight = Mushaf.WINDOW * scaledHeight;
         int firstPage = page;
         float start = offset;
-        if (mode == Mode.LISTEN && page > 1 && offset < book.top[page]) {
-          firstPage--;
-          start += book.pageStride(firstPage);
-        }
         float end = book.bottom[firstPage] + Mushaf.WINDOW;
         float seam = end - start;
         boolean overlap = firstPage < 604 && start > book.bottom[firstPage];

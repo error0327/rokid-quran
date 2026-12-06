@@ -91,11 +91,6 @@ final class Mushaf {
     return page == 604 ? bottom[page] : bottom[page] + WINDOW + PAGE_GAP;
   }
 
-  // Distance between the two bitmap origins after trimming empty margins.
-  float pageStride(int page) {
-    return scrollLimit(page) - top[page + 1];
-  }
-
   boolean turnsPageAfter(int position) {
     Word word = words.get(position);
     return word.page < 604 && position + 1 == pageFirst[word.page + 1];

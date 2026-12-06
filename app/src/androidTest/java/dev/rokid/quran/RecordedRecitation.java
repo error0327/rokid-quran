@@ -9,6 +9,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.os.SystemClock;
 import android.test.InstrumentationTestCase;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import java.io.File;
@@ -326,7 +327,7 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     return speech;
   }
 
-  private void selectPageThree() {
+  private void selectSurah(int number) {
     getInstrumentation().runOnMainSync(activity::onBackPressed);
     Runnable tab =
         () ->
@@ -335,12 +336,17 @@ public final class RecordedRecitation extends InstrumentationTestCase {
                     android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_TAB));
     getInstrumentation().runOnMainSync(tab);
     getInstrumentation().runOnMainSync(() -> hud.performClick());
-    for (int i = 0; i < 114 && !label().startsWith("Surahs, 2,"); i++)
+    String selected = "Surahs, " + number + ",";
+    for (int i = 0; i < 114 && !label().startsWith(selected); i++)
       getInstrumentation().runOnMainSync(tab);
-    assertTrue(label(), label().startsWith("Surahs, 2,"));
+    assertTrue(label(), label().startsWith(selected));
     getInstrumentation().runOnMainSync(() -> hud.performClick());
+  }
+
+  private void selectPageThree() {
+    selectSurah(2);
     for (int i = 0; i < 24 && !label().contains("page 3,"); i++)
-      getInstrumentation().runOnMainSync(tab);
+      getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_TAB);
     assertTrue(label(), label().contains("page 3,"));
   }
 
@@ -503,12 +509,106 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     }
   }
 
+  private void swipeLine(boolean forward) {
+    long start = SystemClock.uptimeMillis();
+    for (int i = 0; i <= 2; i++) {
+      int action =
+          i == 0
+              ? MotionEvent.ACTION_DOWN
+              : i == 1 ? MotionEvent.ACTION_MOVE : MotionEvent.ACTION_UP;
+      float x = forward ? 350 - 130 * i : 90 + 130 * i;
+      MotionEvent event = MotionEvent.obtain(start, start + i * 20, action, x, 320, 0);
+      hud.dispatchTouchEvent(event);
+      event.recycle();
+    }
+  }
+
+  private void checkGlide(boolean forward) throws Throwable {
+    int top = 220 + activity.getSharedPreferences("reader", 0).getInt("height", 0) * 17;
+    runTestOnUiThread(
+        () -> {
+          Bitmap before = drawHudFrame();
+          swipeLine(forward);
+          ValueAnimator glide = scrollAnimation();
+          assertNotNull("Each swipe should animate", glide);
+          assertEquals(230L, glide.getDuration());
+          glide.setCurrentFraction(0);
+          assertSameStrip(before, top, drawHudFrame(), top, 192);
+          glide.setCurrentFraction(.5f);
+          assertSameStrip(
+              before, top + (forward ? 24 : 0), drawHudFrame(), top + (forward ? 0 : 24), 168);
+          glide.end();
+        });
+  }
+
+  public void testManualGlideFromFreshPageAndAcrossSeam() throws Throwable {
+    Mushaf book = new Mushaf(activity.getAssets());
+    int seam = book.lineAt(book.pageFirst[2]);
+    selectSurah(2);
+    checkGlide(false);
+    assertTrue(label(), label().contains("page 1,"));
+    assertFollowingRows(book, book.lines.get(seam - 1).firstWord());
+    checkGlide(true);
+    assertTrue(label(), label().contains("page 2,"));
+    assertFollowingRows(book, book.pageFirst[2]);
+    runTestOnUiThread(
+        () -> {
+          swipeLine(true);
+          scrollAnimation().setCurrentFraction(.5f);
+          Bitmap halfway = drawHudFrame();
+          swipeLine(true);
+          scrollAnimation().setCurrentFraction(0);
+          int top = 220 + activity.getSharedPreferences("reader", 0).getInt("height", 0) * 17;
+          assertSameStrip(halfway, top, drawHudFrame(), top, 192);
+          scrollAnimation().end();
+        });
+    assertFollowingRows(book, book.lines.get(seam + 2).firstWord());
+    selectSurah(1);
+    runTestOnUiThread(
+        () -> {
+          swipeLine(false);
+          assertNull(scrollAnimation());
+        });
+    checkGlide(true);
+    assertFollowingRows(book, book.lines.get(1).firstWord());
+  }
+
+  public void testSwipeKeepsVoiceAnchorAndNextMatchResumesFollowing() throws Throwable {
+    Mushaf book = new Mushaf(activity.getAssets());
+    int seam = book.lineAt(book.pageFirst[4]);
+    int word = book.lines.get(seam - 1).firstWord();
+    play(new short[0]);
+    runTestOnUiThread(
+        () -> {
+          activity.followAt(word);
+          if (scrollAnimation() != null) scrollAnimation().end();
+        });
+    checkGlide(true);
+    assertEquals(word, lockedWord());
+    assertFollowingRows(book, book.pageFirst[4]);
+    runTestOnUiThread(
+        () -> {
+          activity.followAt(word + 1);
+          scrollAnimation().end();
+        });
+    assertFollowingRows(book, word + 1);
+    runTestOnUiThread(
+        () -> {
+          activity.followAt(book.words.size() - 1);
+          scrollAnimation().end();
+          swipeLine(true);
+          assertNull(scrollAnimation());
+        });
+    assertFollowingRows(book, book.words.size() - 1);
+  }
+
   public void testMatchedLinesScrollContinuouslyAcrossPageBreak() throws Throwable {
     Mushaf book = new Mushaf(activity.getAssets());
     int seam = book.lineAt(book.pageFirst[4]);
     int start = book.lines.get(seam - 1).firstWord();
     int twoAhead = book.lines.get(seam + 1).firstWord();
     int top = 220 + activity.getSharedPreferences("reader", 0).getInt("height", 0) * 17;
+    selectSurah(1); // A restored bookmark could already be on the target line.
     play(new short[0]);
     runTestOnUiThread(
         () -> {
@@ -624,8 +724,9 @@ public final class RecordedRecitation extends InstrumentationTestCase {
       float left = 235 - page.getWidth() * scale / 2,
           top = panelY + 48 * row + (48 - h * scale) / 2;
       int ink = 0, matches = 0;
-      for (int y = (int) Math.ceil(top) + 1; y < top + h * scale - 1; y += 2)
-        for (int x = (int) Math.ceil(left) + 1; x < left + page.getWidth() * scale - 1; x += 2) {
+      // Short closing lines can have very few bright pixels, so sample every pixel.
+      for (int y = (int) Math.ceil(top) + 1; y < top + h * scale - 1; y++)
+        for (int x = (int) Math.ceil(left) + 1; x < left + page.getWidth() * scale - 1; x++) {
           if (Color.green(
                   page.getPixel(
                       (int) ((x + .5f - left) / scale),
