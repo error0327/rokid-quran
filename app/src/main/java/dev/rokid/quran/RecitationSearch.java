@@ -10,6 +10,7 @@ final class RecitationSearch {
 
   private final Mushaf book;
   private int openingPage;
+  private int manualLine = -1;
   private int position = -1;
   private long lastRecitationMs;
   private long lastSpeechMs = -1;
@@ -24,7 +25,21 @@ final class RecitationSearch {
     return position;
   }
 
+  // A swipe selects a search window, without confirming any of its words.
+  void focus(int line) {
+    manualLine = line;
+    openingPage = 0;
+    position = -1;
+    newPhrase = true;
+  }
+
+  int expectedWord() {
+    return manualLine >= 0 ? book.lines.get(manualLine).firstWord() : position + 1;
+  }
+
   void aligned(int word, long time) {
+    manualLine = -1;
+    openingPage = 0;
     position = word;
     lastSpeechMs = lastRecitationMs = time;
     newPhrase = false;
@@ -54,23 +69,20 @@ final class RecitationSearch {
     int anchor = position;
     if (resumed && voiceStartMs - lastRecitationMs >= PAUSE_MS) anchor = -1;
 
-    int found = book.locate(words, anchor, openingPage);
+    int found = book.locate(words, anchor, openingPage, manualLine);
     if (movementEnd > 0 && !exactPassage(words, found)) {
       // The same words can occur within a verse (e.g. 9:72). Keep a complete Quran match.
       // Otherwise discard the movement phrase and old words before it in the rolling window.
       newPhrase = true;
       if (movementEnd == words.size()) return -1;
       if (voiceStartMs - lastRecitationMs >= PAUSE_MS) anchor = -1;
-      found = book.locate(words.subList(movementEnd, words.size()), anchor, openingPage);
+      found =
+          book.locate(words.subList(movementEnd, words.size()), anchor, openingPage, manualLine);
     }
     position = anchor;
     lastSpeechMs = voiceEndMs;
     newPhrase = false;
-    if (found >= 0) {
-      position = found;
-      lastRecitationMs = voiceEndMs;
-      openingPage = 0;
-    }
+    if (found >= 0) aligned(found, voiceEndMs);
     return found;
   }
 

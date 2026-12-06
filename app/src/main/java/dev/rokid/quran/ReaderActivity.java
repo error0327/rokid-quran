@@ -299,11 +299,9 @@ public final class ReaderActivity extends Activity {
             sensitivity,
             book,
             search,
-            word ->
-                main.post(
-                    () -> {
-                      if (session == generation && foreground) followAt(word);
-                    }),
+            word -> {
+              if (session == generation && foreground) followAt(word);
+            },
             new Reciter.Listener() {
               public void status(String s) {
                 main.post(
@@ -315,16 +313,8 @@ public final class ReaderActivity extends Activity {
                     });
               }
 
-              public boolean heard(String text, long voiceStartMs, long voiceEndMs) {
-                int previous = search.position();
-                int position = search.heard(text, voiceStartMs, voiceEndMs);
-                if (position >= 0 && position == previous) return true;
-                main.post(
-                    () -> {
-                      if (session != generation || !foreground) return;
-                      followAt(position);
-                    });
-                return position >= 0;
+              public int heard(String text, long voiceStartMs, long voiceEndMs) {
+                return search.heard(text, voiceStartMs, voiceEndMs);
               }
 
               public void error(String s) {
@@ -575,6 +565,11 @@ public final class ReaderActivity extends Activity {
         // Count from the pending destination, but animate from the current frame.
         int target = followedLine + direction;
         if (target < 0 || target >= book.lines.size()) return;
+        if (mode == Mode.LISTEN) {
+          reciter.refocus(target);
+          lock = -1;
+          status = ui.getString(R.string.mic_ready);
+        }
         scrollToLine(target);
         save();
       }

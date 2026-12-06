@@ -100,6 +100,47 @@ public final class ReaderTests extends InstrumentationTestCase {
     assertEquals(fourth + 4, search.heard(phrase(book, fourth, 5), 43000, 44500));
   }
 
+  public void testManualSearchMovesOnePrintedLineInsideSingleAyah() throws Exception {
+    Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
+    RecitationSearch search = new RecitationSearch(book, 0);
+    int first = book.lineAt(book.pageFirst[48]); // All these lines belong to 2:282.
+    int fourth = book.lines.get(first + 3).firstWord();
+    search.aligned(book.pageFirst[48], 500);
+    assertEquals(-1, search.heard(phrase(book, fourth, 5), 600, 1200));
+    search.focus(first + 1);
+    assertEquals(-1, search.position());
+    assertEquals(-1, search.heard(phrase(book, book.pageFirst[48], 5), 1300, 1800));
+    assertEquals(
+        -1, search.heard(phrase(book, book.lines.get(first + 4).firstWord(), 5), 1900, 2400));
+    assertEquals(fourth + 4, search.heard(phrase(book, fourth, 5), 2500, 3000));
+    search.focus(first);
+    assertEquals(
+        book.pageFirst[48] + 4, search.heard(phrase(book, book.pageFirst[48], 5), 3100, 3800));
+  }
+
+  public void testManualAcousticFocusIncludesFirstWord() throws Exception {
+    var assets = getInstrumentation().getTargetContext().getAssets();
+    Mushaf book = new Mushaf(assets);
+    RecitationSearch search = new RecitationSearch(book, 3);
+    java.util.ArrayList<Integer> displayed = new java.util.ArrayList<>();
+    AcousticAlignment align = new AcousticAlignment(assets, book, search, displayed::add);
+    int first = book.lines.get(47).firstWord();
+    assertEquals("الله", book.words.get(first).text());
+    search.focus(47);
+    align.anchor(1000);
+    java.nio.FloatBuffer scores = java.nio.FloatBuffer.allocate(1025);
+    java.util.Arrays.fill(scores.array(), -20f);
+    scores.put(59, 0f); // ▁الله
+    align.frame(scores, 0, 920);
+    assertEquals(-1, search.position());
+    scores.put(59, -20f).put(1024, 0f);
+    align.frame(scores, 0, 1000);
+    scores.put(1024, -20f).put(59, 0f);
+    align.frame(scores, 0, 1080);
+    assertEquals(java.util.List.of(first), displayed);
+    assertEquals(first + 1, search.expectedWord());
+  }
+
   private static String phrase(Mushaf book, int start, int count) {
     java.util.StringJoiner words = new java.util.StringJoiner(" ");
     for (int i = start; i < start + count; i++) words.add(book.words.get(i).text());

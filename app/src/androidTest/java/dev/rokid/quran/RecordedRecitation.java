@@ -154,7 +154,7 @@ public final class RecordedRecitation extends InstrumentationTestCase {
               delegate.error(value);
             }
 
-            public boolean heard(String value, long begin, long end) {
+            public int heard(String value, long begin, long end) {
               hypotheses
                   .append(SystemClock.elapsedRealtime() - start[0])
                   .append('|')
@@ -484,9 +484,10 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     assertTrue(label(), label().contains("page 3, Following"));
     assertFollowingRows(new Mushaf(activity.getAssets()), lockedWord());
     getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_LEFT);
-    assertTrue(label(), label().contains("page 3, Following"));
+    assertEquals(-1, lockedWord());
     getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
-    assertTrue(label(), label().contains("page 3, Following"));
+    assertTrue(label(), label().contains("page 3,"));
+    assertEquals(-1, lockedWord());
     await("page 4, Following  ·  2:17", 40000);
   }
 
@@ -573,7 +574,59 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     assertFollowingRows(book, book.lines.get(1).firstWord());
   }
 
-  public void testSwipeKeepsVoiceAnchorAndNextMatchResumesFollowing() throws Throwable {
+  public void testSwipeRefocusesAfterStalledMatch() throws Throwable {
+    swipeToNewRecording(true);
+  }
+
+  public void testSwipeRefocusesBeforeFirstMatch() throws Throwable {
+    swipeToNewRecording(false);
+  }
+
+  private void swipeToNewRecording(boolean matched) throws Throwable {
+    Mushaf book = new Mushaf(activity.getAssets());
+    selectPageThree();
+    AtomicReference<ShortBuffer> audio =
+        new AtomicReference<>(
+            matched
+                ? ShortBuffer.wrap(read(new File(activity.getFilesDir(), "qa-2-6-3.pcm")))
+                : ShortBuffer.allocate(0));
+    getInstrumentation()
+        .runOnMainSync(
+            () ->
+                activity.startListening(
+                    block -> {
+                      SystemClock.sleep(50);
+                      ShortBuffer current = audio.get();
+                      int n = Math.min(current.remaining(), block.length);
+                      current.get(block, 0, n);
+                      Arrays.fill(block, n, block.length, (short) 0);
+                      return block.length;
+                    }));
+    if (matched) {
+      await("page 3, Following  ·  2:6", 30000);
+      audio.set(ShortBuffer.allocate(0));
+    } else await("Mic ready", 25000);
+    int seam = book.lineAt(book.pageFirst[4]);
+    int start = matched ? book.lineAt(lockedWord()) : book.lineAt(book.pageFirst[3]);
+    runTestOnUiThread(
+        () -> {
+          assertTrue(start + 2 < seam);
+          for (int line = start; line < seam; line++) swipeLine(true);
+          swipeLine(false);
+          swipeLine(false);
+        });
+    // The first line of page 4 is now row four, outside both the old lock and opening page.
+    SystemClock.sleep(700);
+    assertEquals(-1, lockedWord());
+    assertFollowingRows(book, book.lines.get(seam - 2).firstWord());
+    short[] joined = read(new File(activity.getFilesDir(), "qa-2-17-4-from-2-16-3.pcm"));
+    int skip = read(new File(activity.getFilesDir(), "page-end-002016.pcm")).length;
+    audio.set(ShortBuffer.wrap(joined, skip, joined.length - skip));
+    await("page 4, Following  ·  2:17", 18000);
+    assertEquals(seam, book.lineAt(lockedWord()));
+  }
+
+  public void testSwipeClearsOldMatchWithoutClaimingAWord() throws Throwable {
     Mushaf book = new Mushaf(activity.getAssets());
     int seam = book.lineAt(book.pageFirst[4]);
     int word = book.lines.get(seam - 1).firstWord();
@@ -584,14 +637,9 @@ public final class RecordedRecitation extends InstrumentationTestCase {
           if (scrollAnimation() != null) scrollAnimation().end();
         });
     checkGlide(true);
-    assertEquals(word, lockedWord());
+    assertEquals(-1, lockedWord());
+    assertFalse(label().contains("Following"));
     assertFollowingRows(book, book.pageFirst[4]);
-    runTestOnUiThread(
-        () -> {
-          activity.followAt(word + 1);
-          scrollAnimation().end();
-        });
-    assertFollowingRows(book, word + 1);
     runTestOnUiThread(
         () -> {
           activity.followAt(book.words.size() - 1);
@@ -600,6 +648,61 @@ public final class RecordedRecitation extends InstrumentationTestCase {
           assertNull(scrollAnimation());
         });
     assertFollowingRows(book, book.words.size() - 1);
+  }
+
+  public void testReturnSwipeDropsQueuedWordAndBufferedSpeech() throws Throwable {
+    selectSurah(112);
+    ShortBuffer opening =
+        ShortBuffer.wrap(read(new File(activity.getFilesDir(), "qa-112-1-604.pcm")), 0, 15200);
+    CountDownLatch buffered = new CountDownLatch(1), resume = new CountDownLatch(1);
+    try {
+      getInstrumentation()
+          .runOnMainSync(
+              () ->
+                  activity.startListening(
+                      block -> {
+                        if (opening.hasRemaining()) {
+                          opening.get(block);
+                          return block.length;
+                        }
+                        // Pause before the first decode. Send only silence after the swipes.
+                        buffered.countDown();
+                        try {
+                          resume.await();
+                        } catch (InterruptedException e) {
+                          Thread.currentThread().interrupt();
+                          return -1;
+                        }
+                        SystemClock.sleep(50);
+                        Arrays.fill(block, (short) 0);
+                        return block.length;
+                      }));
+      assertTrue(buffered.await(10, java.util.concurrent.TimeUnit.SECONDS));
+      await("Mic ready", 25000);
+      var field = ReaderActivity.class.getDeclaredField("reciter");
+      field.setAccessible(true);
+      Reciter session = (Reciter) field.get(activity);
+      var publish = Reciter.class.getDeclaredMethod("displayWord", int.class);
+      publish.setAccessible(true);
+      runTestOnUiThread(
+          () -> {
+            try {
+              // Queue a completed result behind this gesture on the main looper.
+              publish.invoke(session, 0);
+            } catch (ReflectiveOperationException e) {
+              throw new AssertionError(e);
+            }
+            swipeLine(true);
+            swipeLine(false);
+          });
+      resume.countDown();
+      await("Mic quiet", 10000);
+      assertSame(session, field.get(activity));
+      assertEquals(-1, lockedWord());
+      assertTrue(label(), label().contains("page 604,"));
+    } finally {
+      resume.countDown();
+    }
   }
 
   public void testMatchedLinesScrollContinuouslyAcrossPageBreak() throws Throwable {

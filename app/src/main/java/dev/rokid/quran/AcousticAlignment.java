@@ -93,7 +93,7 @@ final class AcousticAlignment {
       offsets[j] = next;
       longer |= (next & ~(1L << target.length())) != 0;
     }
-    int expected = search.position() + 1;
+    int expected = search.expectedWord();
     if (!committed && lastLetterTime > anchorTime && !longer) {
       if (complete(expected) && book.words.get(expected).text().length() >= 3)
         accept(expected, time);
@@ -107,8 +107,9 @@ final class AcousticAlignment {
   private void startWord() {
     heardLetters.setLength(0);
     lastLetterTime = -1;
-    int line = book.lineAt(search.position());
-    first = book.lines.get(Math.max(0, line - 1)).firstWord();
+    int position = search.position();
+    int line = book.lineAt(position < 0 ? search.expectedWord() : position);
+    first = book.lines.get(position < 0 ? line : Math.max(0, line - 1)).firstWord();
     int limit =
         line + 3 < book.lines.size() ? book.lines.get(line + 3).firstWord() : book.words.size();
     count = limit - first;
@@ -125,7 +126,7 @@ final class AcousticAlignment {
   }
 
   private void finishWord(long time) {
-    int expected = search.position() + 1, recovery = uniqueContinuation();
+    int expected = search.expectedWord(), recovery = uniqueContinuation();
     Set<Integer> ends = new HashSet<>();
     Set<Integer> approximate = new HashSet<>();
     for (int j = first; j < first + count; j++) {

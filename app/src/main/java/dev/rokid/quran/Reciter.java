@@ -23,7 +23,7 @@ final class Reciter {
   interface Listener {
     void status(String message);
 
-    boolean heard(String text, long voiceStartMs, long voiceEndMs);
+    int heard(String text, long voiceStartMs, long voiceEndMs);
 
     void error(String message);
   }
@@ -53,6 +53,11 @@ final class Reciter {
   private final MicSensitivity sensitivity;
   private volatile int pickupChannels = -1;
   private volatile boolean stopped;
+
+  private record Focus(int line, long sample) {}
+
+  private volatile Focus requested;
+  private Focus active; // Only the inference worker changes the search and alignment.
   private long handle, written, voiced;
   private long captured, lastVoiceFrame, pendingVoiceStart = -1;
   private int available;
@@ -96,6 +101,24 @@ final class Reciter {
     worker.execute(() -> run(source));
   }
 
+  synchronized void refocus(int line) {
+    requested = new Focus(line, captured);
+    // Forget the Whisper window, keeping the acoustic capture clock monotonic.
+    available = 0;
+    written = voiced = 0;
+    pendingVoiceStart = -1;
+    notifyAll();
+  }
+
+  private void displayWord(int word) {
+    Focus origin = active;
+    app.getMainExecutor()
+        .execute(
+            () -> {
+              if (!stopped && requested == origin) display.accept(word);
+            });
+  }
+
   synchronized void stop() {
     stopped = true;
     if (handle != 0) cancel(handle);
@@ -118,7 +141,7 @@ final class Reciter {
       if (!stopped) {
         try {
           acoustic = new AcousticModel(app);
-          alignment = new AcousticAlignment(app.getAssets(), book, search, display);
+          alignment = new AcousticAlignment(app.getAssets(), book, search, this::displayWord);
         } catch (Exception | LinkageError unavailable) {
           acousticUnavailable = true;
           android.util.Log.w("QuranAcoustic", "Continuing with Whisper", unavailable);
@@ -134,6 +157,17 @@ final class Reciter {
       boolean tryRecentAudio = false;
       String lastMatchedText = "";
       while (!stopped) {
+        if (active != requested) {
+          active = requested;
+          search.focus(active.line());
+          last = lastVoice = flushedVoice = 0;
+          searches = 0;
+          triedOpening = tryRecentAudio = false;
+          lastMatchedText = lastHint = "";
+          readyAt = SystemClock.elapsedRealtime();
+          if (following && !acousticUnavailable) followSound(active.sample() * 1000 / RATE);
+          continue;
+        }
         short[] samples;
         long voiceStartMs, voiceEndMs;
         boolean earlyOpening, recentAudio;
@@ -142,6 +176,7 @@ final class Reciter {
         int interval = following ? RATE / 2 : (searches < 4 ? RATE * 3 / 4 : RATE * 3 / 2);
         synchronized (this) {
           while (!stopped
+              && active == requested
               && (available < (triedOpening ? RATE * 2 : RATE)
                   || !((voiced > lastVoice && written - last >= interval)
                       || (voiced > flushedVoice && written - voiced >= RATE / 2)))) {
@@ -155,6 +190,7 @@ final class Reciter {
             wait(250);
           }
           if (stopped) break;
+          if (active != requested) continue;
           // A distinctive first second can identify a passage. A short attempt
           // leaves the regular two-second pass and its retry budget available.
           earlyOpening = !triedOpening && available < RATE * 2;
@@ -178,9 +214,13 @@ final class Reciter {
         events.status(micStatus(R.string.mic_matching));
         liftQuietAudio(samples);
         String transcript = decode(local, samples);
+        if (stopped || active != requested) continue;
         if (earlyOpening) last = 0;
         else searches++;
-        boolean matched = !stopped && events.heard(transcript, voiceStartMs, voiceEndMs);
+        int previous = search.position();
+        int position = events.heard(transcript, voiceStartMs, voiceEndMs);
+        boolean matched = position >= 0;
+        if (!matched || position != previous) displayWord(position);
         if (matched) following = true;
         tryRecentAudio = matched && !recentAudio && transcript.equals(lastMatchedText);
         lastMatchedText = matched && !recentAudio ? transcript : "";
@@ -222,7 +262,8 @@ final class Reciter {
   // when the local sound alignment stalls. Capture continues during either inference.
   private void followSound(long anchorMs) throws InterruptedException {
     try {
-      trackSound(acoustic, alignment, anchorMs, this::readAcoustic);
+      trackSound(
+          acoustic, alignment, anchorMs, this::readAcoustic, active == null ? 0 : active.sample());
     } catch (InterruptedException interrupted) {
       throw interrupted;
     } catch (Exception | LinkageError unavailable) {
@@ -239,9 +280,12 @@ final class Reciter {
   private synchronized int readAcoustic(long start, short[] chunk, long countedThrough)
       throws InterruptedException {
     long end = start + chunk.length;
-    while (!stopped && captured < end) wait(120);
-    if (stopped || captured - start > acousticRing.length || end - lastVoiceFrame > 4L * RATE)
-      return -1;
+    while (!stopped && active == requested && captured < end) wait(120);
+    long lastSpeech = active == null ? lastVoiceFrame : Math.max(active.sample(), lastVoiceFrame);
+    if (stopped
+        || active != requested
+        || captured - start > acousticRing.length
+        || end - lastSpeech > 4L * RATE) return -1;
     int pos = (int) (start % acousticRing.length);
     int n = Math.min(chunk.length, acousticRing.length - pos);
     System.arraycopy(acousticRing, pos, chunk, 0, n);
@@ -256,9 +300,19 @@ final class Reciter {
   static void trackSound(
       AcousticModel acoustic, AcousticAlignment alignment, long anchorMs, AcousticInput input)
       throws ai.onnxruntime.OrtException, InterruptedException {
+    trackSound(acoustic, alignment, anchorMs, input, 0);
+  }
+
+  private static void trackSound(
+      AcousticModel acoustic,
+      AcousticAlignment alignment,
+      long anchorMs,
+      AcousticInput input,
+      long earliest)
+      throws ai.onnxruntime.OrtException, InterruptedException {
     acoustic.reset();
     alignment.anchor(anchorMs);
-    long read = Math.max(0, anchorMs * RATE / 1000 - RATE * 2L);
+    long read = Math.max(earliest, anchorMs * RATE / 1000 - RATE * 2L);
     short[] chunk = new short[AcousticModel.SAMPLES];
     long unmatchedSpeech = 0;
     long countedThrough = anchorMs * RATE / 1000;
@@ -283,7 +337,7 @@ final class Reciter {
       if (!retried && time - alignment.confirmedTime() >= 2240 && unmatchedSpeech >= RATE) {
         acoustic.reset();
         alignment.anchor(alignment.confirmedTime());
-        read -= 4L * chunk.length;
+        read = Math.max(earliest, read - 4L * chunk.length);
         retried = true;
       }
       if (unmatchedSpeech > 5600L * RATE / 1000) return;
@@ -455,22 +509,27 @@ final class Reciter {
   private void captureFrames(Input input) {
     short[] block = new short[800];
     short[] frame = new short[MicSensitivity.Detector.FRAME];
-    int filled = 0;
-    try (MicSensitivity.Detector detector = new MicSensitivity.Detector(sensitivity)) {
-      while (!stopped) {
-        int n = input.read(block);
-        if (n <= 0) {
-          if (!stopped) throw new IllegalStateException(app.getString(R.string.mic_disconnected));
-          break;
-        }
-        for (int offset = 0; offset < n; ) {
-          int copy = Math.min(n - offset, frame.length - filled);
-          System.arraycopy(block, offset, frame, filled, copy);
-          offset += copy;
-          filled += copy;
-          if (filled == frame.length) {
-            consumeFrame(frame, detector);
-            filled = 0;
+    while (!stopped) {
+      // The detector extends speech past its last frame. Drop that tail and any
+      // partially filled frame on a swipe, without reopening the microphone.
+      Focus sourceFocus = requested;
+      int filled = 0;
+      try (MicSensitivity.Detector detector = new MicSensitivity.Detector(sensitivity)) {
+        while (!stopped && sourceFocus == requested) {
+          int n = input.read(block);
+          if (n <= 0) {
+            if (!stopped) throw new IllegalStateException(app.getString(R.string.mic_disconnected));
+            break;
+          }
+          for (int offset = 0; offset < n && sourceFocus == requested; ) {
+            int copy = Math.min(n - offset, frame.length - filled);
+            System.arraycopy(block, offset, frame, filled, copy);
+            offset += copy;
+            filled += copy;
+            if (filled == frame.length) {
+              consumeFrame(frame, detector, sourceFocus);
+              filled = 0;
+            }
           }
         }
       }
@@ -483,7 +542,7 @@ final class Reciter {
     System.arraycopy(waveform, 0, bars, tail, nextBar);
   }
 
-  private void consumeFrame(short[] block, MicSensitivity.Detector detector) {
+  private void consumeFrame(short[] block, MicSensitivity.Detector detector, Focus sourceFocus) {
     int n = block.length;
     long energy = 0, sum = 0;
     for (int i = 0; i < n; i++) {
@@ -499,6 +558,7 @@ final class Reciter {
         speech || (sensitivity != MicSensitivity.LOW && rms > Math.max(8, noiseRms * 1.8));
     noiseRms += (rms - noiseRms) * (rms < noiseRms ? .35 : .01);
     synchronized (this) {
+      if (sourceFocus != requested) return;
       // One bar per 20 ms of input. Compress the range so quiet recitation is visible.
       waveform[nextBar] = (float) Math.min(1, Math.log1p(rms / 32) / Math.log(257));
       nextBar = (nextBar + 1) % waveform.length;

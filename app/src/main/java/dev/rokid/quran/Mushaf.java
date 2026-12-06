@@ -125,14 +125,14 @@ final class Mushaf {
   }
 
   int locate(String transcript, int previous) {
-    return locate(queryWords(transcript), previous, 0);
+    return locate(queryWords(transcript), previous, 0, -1);
   }
 
-  int locate(List<String> query, int previous, int page) {
+  int locate(List<String> query, int previous, int page, int manualLine) {
     int low = page > 0 ? pageFirst[page] : 0;
     int high = page > 0 && page < 604 ? pageFirst[page + 1] - 1 : words.size() - 1;
-    if (previous >= 0) {
-      int line = lineAt(previous);
+    if (previous >= 0 || manualLine >= 0) {
+      int line = previous >= 0 ? lineAt(previous) : manualLine;
       low = lineStarts[line];
       high = line + 3 < lineStarts.length ? lineStarts[line + 3] - 1 : words.size() - 1;
     }
@@ -148,7 +148,7 @@ final class Mushaf {
     int required = (2 * length + 2) / 3;
     // A bounded search visits consecutive word positions directly, without a posting-list lookup.
     Iterator<Integer> starts;
-    if (previous < 0 && page == 0) {
+    if (previous < 0 && page == 0 && manualLine < 0) {
       Set<Integer> candidates = new HashSet<>();
       for (int j = 0; j < length; j++) {
         List<Integer> hits = occurrences.get(query.get(first + j));
