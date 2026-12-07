@@ -355,7 +355,7 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     short[] ikhlas = read(new File(activity.getFilesDir(), "qa-112-1-604.pcm"));
     short[] baqarah = read(new File(activity.getFilesDir(), "qa-2-6-3.pcm"));
     int chosen = ikhlas.length + 16000 * 5;
-    int resumed = chosen + baqarah.length + 16000 * 27;
+    int resumed = chosen + baqarah.length + 16000 * 21;
     short[] audio = new short[resumed + ikhlas.length];
     System.arraycopy(ikhlas, 0, audio, 0, ikhlas.length);
     System.arraycopy(baqarah, 0, audio, chosen, baqarah.length);

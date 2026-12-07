@@ -5,7 +5,7 @@ import java.util.stream.Collectors;
 
 /** Search state for one microphone session. Times refer to captured voice, before decoding. */
 final class RecitationSearch {
-  static final long PAUSE_MS = 25_000;
+  static final long PAUSE_MS = 20_000;
   private static final List<String> TAKBIR = Mushaf.queryWords("الله أكبر");
   private static final List<String> TASMI = Mushaf.queryWords("سمع الله لمن حمده");
 
