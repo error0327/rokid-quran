@@ -41,7 +41,7 @@
     <string name="display_height">"ارتفاع العرض %1$d"</string>
     <string name="browse_hint">"اسحب للتنقل · انقر للاختيار"</string>
     <string name="menu_hint">"انقر للاختيار · انقر مرتين للخروج"</string>
-    <string name="mic_loading">"الميكروفون يعمل · جارٍ تحميل نموذج التعرّف…"</string>
+    <string name="recognizer_loading">"جارٍ تحميل نموذج التعرّف على التلاوة…"</string>
     <string name="mic_ready">"الميكروفون جاهز · اتلُ بضع كلمات"</string>
     <string name="mic_quiet">"الصوت خافت · ارفع صوتك قليلًا"</string>
     <string name="mic_no_signal">"لا توجد إشارة من الميكروفون · انقر للإيقاف"</string>

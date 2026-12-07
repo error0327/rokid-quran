@@ -202,17 +202,18 @@ public final class ReaderTests extends InstrumentationTestCase {
     int place = search.heard("قل هو الله أحد", 0, 1000);
     assertEquals(112, book.words.get(place).surah());
     assertEquals(-1, search.heard("اللَّهُ أَكْبَرُ", 12000, 13000));
-    assertEquals(-1, search.heard("سَمِعَ اللَّهُ لِمَنْ حَمِدَهُ", 21000, 22100));
-    assertEquals(-1, search.heard("إياك نعبد وإياك نستعين", 25999, 26900));
+    assertEquals(-1, search.heard("سَمِعَ اللَّهُ لِمَنْ حَمِدَهُ", 18000, 19100));
+    assertEquals(-1, search.heard("إياك نعبد وإياك نستعين", 20999, 21900));
     assertEquals(place, search.position());
-    assertEquals(-1, search.heard("الله أكبر الله أكبر", 29000, 30000));
-    int resumed = search.heard("الله أكبر إياك نعبد وإياك نستعين", 31000, 32300);
+    assertEquals(-1, search.heard("الله أكبر الله أكبر", 22000, 23000));
+    int resumed = search.heard("الله أكبر إياك نعبد وإياك نستعين", 23500, 24800);
+    assertTrue("A new passage can match after a pause of 20 seconds or more", resumed >= 0);
     assertEquals(1, book.words.get(resumed).surah());
-    assertEquals(-1, search.heard("قل هو الله أحد", 32400, 33500));
-    // Exactly 25 seconds after the last recitation, with an intervening movement phrase.
-    assertEquals(-1, search.heard("سمع الله لمن حمده", 54000, 56000));
-    assertEquals(place, search.heard("قل هو الله أحد", 57300, 58000));
-    for (int ms = 58100; ms < 90000; ms += 500)
+    assertEquals(-1, search.heard("قل هو الله أحد", 24900, 26000));
+    // Exactly 20 seconds after the last recitation, with an intervening movement phrase.
+    assertEquals(-1, search.heard("سمع الله لمن حمده", 42500, 44000));
+    assertEquals(place, search.heard("قل هو الله أحد", 44800, 45500));
+    for (int ms = 45600; ms < 75000; ms += 500)
       assertEquals(-1, search.heard("إياك نعبد وإياك نستعين", ms, ms + 480));
     assertEquals(place, search.position());
 
@@ -220,6 +221,47 @@ public final class ReaderTests extends InstrumentationTestCase {
     int inside = verse.heard("ورضوان من الله أكبر", 0, 2000);
     assertEquals(9, book.words.get(inside).surah());
     assertEquals(72, book.words.get(inside).ayah());
+  }
+
+  public void testCompletedFatihaAllowsOneNewPassageBeforeThePauseThreshold() throws Exception {
+    Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
+    RecitationSearch search = new RecitationSearch(book, 1);
+    String ending = "غير المغضوب عليهم ولا الضالين";
+    String midSurah = "من ذا الذي يشفع عنده إلا بإذنه";
+    int penultimate = book.firstWord[2] - 2;
+    int lastFatihaWord = penultimate + 1;
+
+    assertEquals(penultimate, search.heard("غير المغضوب عليهم ولا", 0, 2000));
+    assertEquals(-1, search.heard(midSurah, 2200, 3800));
+    assertEquals(lastFatihaWord, search.heard(ending, 4000, 5900));
+    assertEquals(-1, search.heard(ending, 5800, 6500));
+    assertEquals(-1, search.heard("فبأي آلاء ربكما تكذبان", 6800, 8200));
+    assertEquals(lastFatihaWord, search.position());
+
+    int nextPassage = search.heard(midSurah, 8300, 10000);
+    assertTrue(nextPassage >= 0);
+    assertEquals(2, book.words.get(nextPassage).surah());
+    assertEquals(255, book.words.get(nextPassage).ayah());
+    assertEquals(-1, search.heard("قل هو الله أحد", 10500, 12100));
+    assertEquals(nextPassage, search.position());
+
+    assertEquals(lastFatihaWord, search.heard(ending, 36000, 38000));
+    int secondPassage = search.heard("قل هو الله أحد", 39000, 40300);
+    assertTrue(secondPassage >= 0);
+    assertEquals(112, book.words.get(secondPassage).surah());
+  }
+
+  public void testFatihaAndNextPassageCanShareATranscript() throws Exception {
+    Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
+    RecitationSearch search = new RecitationSearch(book, 1);
+    int lastFatihaWord = book.firstWord[2] - 1;
+    int nearEnd = search.heard("صراط الذين أنعمت عليهم", 0, 2000);
+    assertEquals(lastFatihaWord - 5, nearEnd);
+
+    int nextPassage =
+        search.heard("غير المغضوب عليهم ولا الضالين آمين قل هو الله أحد", 2100, 5500);
+    assertTrue(nextPassage >= 0);
+    assertEquals(112, book.words.get(nextPassage).surah());
   }
 
   public void testPrintedLinesAndPageBoundaries() throws Exception {
