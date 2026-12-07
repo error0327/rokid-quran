@@ -201,19 +201,19 @@ public final class ReaderTests extends InstrumentationTestCase {
     RecitationSearch search = new RecitationSearch(book, 604);
     int place = search.heard("قل هو الله أحد", 0, 1000);
     assertEquals(112, book.words.get(place).surah());
-    assertEquals(-1, search.heard("اللَّهُ أَكْبَرُ", 12000, 13000));
-    assertEquals(-1, search.heard("سَمِعَ اللَّهُ لِمَنْ حَمِدَهُ", 18000, 19100));
-    assertEquals(-1, search.heard("إياك نعبد وإياك نستعين", 20999, 21900));
+    assertEquals(-1, search.heard("اللَّهُ أَكْبَرُ", 4000, 4900));
+    assertEquals(-1, search.heard("سَمِعَ اللَّهُ لِمَنْ حَمِدَهُ", 8000, 9200));
+    assertEquals(-1, search.heard("إياك نعبد وإياك نستعين", 10999, 11900));
     assertEquals(place, search.position());
-    assertEquals(-1, search.heard("الله أكبر الله أكبر", 22000, 23000));
-    int resumed = search.heard("الله أكبر إياك نعبد وإياك نستعين", 23500, 24800);
-    assertTrue("A new passage can match after a pause of 20 seconds or more", resumed >= 0);
+    assertEquals(-1, search.heard("الله أكبر الله أكبر", 12000, 13000));
+    int resumed = search.heard("الله أكبر إياك نعبد وإياك نستعين", 13500, 14800);
+    assertTrue("A new passage can match after a pause of 10 seconds or more", resumed >= 0);
     assertEquals(1, book.words.get(resumed).surah());
-    assertEquals(-1, search.heard("قل هو الله أحد", 24900, 26000));
-    // Exactly 20 seconds after the last recitation, with an intervening movement phrase.
-    assertEquals(-1, search.heard("سمع الله لمن حمده", 42500, 44000));
-    assertEquals(place, search.heard("قل هو الله أحد", 44800, 45500));
-    for (int ms = 45600; ms < 75000; ms += 500)
+    assertEquals(-1, search.heard("قل هو الله أحد", 14900, 16000));
+    // Exactly 10 seconds after the last recitation, with an intervening movement phrase.
+    assertEquals(-1, search.heard("سمع الله لمن حمده", 22500, 24000));
+    assertEquals(place, search.heard("قل هو الله أحد", 24800, 25500));
+    for (int ms = 25600; ms < 41000; ms += 500)
       assertEquals(-1, search.heard("إياك نعبد وإياك نستعين", ms, ms + 480));
     assertEquals(place, search.position());
 

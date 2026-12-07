@@ -44,7 +44,7 @@ A fresh installation uses **Personal reading**, **High** microphone sensitivity,
 
 Voice following estimates your location and can skip words or take longer to match quiet or repeated phrases. The microphone stops when you leave the app. [Recitation tests on the glasses](https://github.com/error0327/rokid-quran/blob/v0.1.32/docs/glasses-microphone-follow.md)
 
-After Al-Fatiha, the reader can locate the next passage anywhere in the Quran and then resume tracking nearby lines. It can also search the entire Quran when a fresh phrase starts at least 20 seconds after the last confirmed recitation.
+After Al-Fatiha, the reader can locate the next passage anywhere in the Quran and then resume tracking nearby lines. It can also search the entire Quran when a fresh phrase starts at least 10 seconds after the last confirmed recitation.
 
 ## Source and credits
 
