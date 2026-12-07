@@ -167,12 +167,12 @@ public final class RecordedRecitation extends InstrumentationTestCase {
               return delegate.heard(value, begin, end);
             }
           });
-      java.lang.reflect.Field display = ReaderActivity.class.getDeclaredField("displayedLine");
+      java.lang.reflect.Field display = ReaderActivity.class.getDeclaredField("displayedRow");
       display.setAccessible(true);
       java.lang.reflect.Field lock = ReaderActivity.class.getDeclaredField("lock");
       lock.setAccessible(true);
       int[] frame = new int[2];
-      int lastWord = -1, lastLine = -1;
+      int lastWord = -1, lastRow = -1;
       boolean capture = live && "true".equals(args.getString("captureFixture"));
       java.lang.reflect.Field counter = null;
       short[] ring = null;
@@ -215,13 +215,13 @@ public final class RecordedRecitation extends InstrumentationTestCase {
                     throw new AssertionError(e);
                   }
                 });
-        if (frame[0] >= 0 && (frame[0] != lastWord || frame[1] != lastLine)) {
+        if (frame[0] >= 0 && (frame[0] != lastWord || frame[1] != lastRow)) {
           lastWord = frame[0];
-          lastLine = frame[1];
+          lastRow = frame[1];
           android.os.Bundle event = new android.os.Bundle();
           event.putString(
               "follow",
-              (SystemClock.elapsedRealtime() - start[0]) + "," + lastWord + "," + lastLine);
+              (SystemClock.elapsedRealtime() - start[0]) + "," + lastWord + "," + lastRow);
           getInstrumentation().sendStatus(1, event);
         }
         SystemClock.sleep(25);
@@ -506,6 +506,34 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     assertFollowingRows(new Mushaf(activity.getAssets()), position);
   }
 
+  public void testPrintedSurahOpeningSeparatesTwoPassages() throws Throwable {
+    Mushaf book = new Mushaf(activity.getAssets());
+    int opening = book.firstWord[113];
+    int top = 220 + activity.getSharedPreferences("reader", 0).getInt("height", 0) * 17;
+    ReadingRows.Row heading = new ReadingRows.Row(604, 253, 357, 0, 0);
+    selectSurah(113);
+    assertPrintedRow(hudFrame(), top, heading, "Al-Falaq heading and Basmala");
+
+    runTestOnUiThread(
+        () -> {
+          swipeLine(false);
+          scrollAnimation().end();
+        });
+    Bitmap before = hudFrame();
+    assertPrintedRow(before, top + 96, heading, "Opening between two surahs");
+    Mushaf.PrintedLine closing = book.lines.get(book.lineAt(opening) - 1);
+    assertPrintedRow(
+        before,
+        top + 48,
+        new ReadingRows.Row(closing.page(), closing.topPx(), closing.bottomPx(), 0, 0),
+        "Al-Ikhlas ending");
+
+    getInstrumentation().runOnMainSync(() -> activity.followAt(opening));
+    SystemClock.sleep(400);
+    assertEquals(opening, lockedWord());
+    assertPrintedRow(hudFrame(), top, heading, "Opening while voice following");
+  }
+
   public void testFourRowsAtBookEdgesAndInsidePageLongAyah() throws Exception {
     Mushaf book = new Mushaf(activity.getAssets());
     play(new short[0]);
@@ -531,7 +559,7 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     }
   }
 
-  private void checkGlide(boolean forward) throws Throwable {
+  private void checkGlide(boolean forward, int rows) throws Throwable {
     int top = 220 + activity.getSharedPreferences("reader", 0).getInt("height", 0) * 17;
     runTestOnUiThread(
         () -> {
@@ -539,12 +567,17 @@ public final class RecordedRecitation extends InstrumentationTestCase {
           swipeLine(forward);
           ValueAnimator glide = scrollAnimation();
           assertNotNull("Each swipe should animate", glide);
-          assertEquals(230L, glide.getDuration());
+          assertEquals(190L + 40 * rows, glide.getDuration());
           glide.setCurrentFraction(0);
           assertSameStrip(before, top, drawHudFrame(), top, 192);
           glide.setCurrentFraction(.5f);
+          int moved = 24 * rows;
           assertSameStrip(
-              before, top + (forward ? 24 : 0), drawHudFrame(), top + (forward ? 0 : 24), 168);
+              before,
+              top + (forward ? moved : 0),
+              drawHudFrame(),
+              top + (forward ? 0 : moved),
+              192 - moved);
           glide.end();
         });
   }
@@ -553,10 +586,10 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     Mushaf book = new Mushaf(activity.getAssets());
     int seam = book.lineAt(book.pageFirst[2]);
     selectSurah(2);
-    checkGlide(false);
+    checkGlide(false, 2);
     assertTrue(label(), label().contains("page 1,"));
     assertFollowingRows(book, book.lines.get(seam - 1).firstWord());
-    checkGlide(true);
+    checkGlide(true, 2);
     assertTrue(label(), label().contains("page 2,"));
     assertFollowingRows(book, book.pageFirst[2]);
     runTestOnUiThread(
@@ -577,7 +610,7 @@ public final class RecordedRecitation extends InstrumentationTestCase {
           swipeLine(false);
           assertNull(scrollAnimation());
         });
-    checkGlide(true);
+    checkGlide(true, 1);
     assertFollowingRows(book, book.lines.get(1).firstWord());
   }
 
@@ -638,12 +671,13 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     int seam = book.lineAt(book.pageFirst[4]);
     int word = book.lines.get(seam - 1).firstWord();
     play(new short[0]);
+    await("Mic ready", 25000);
     runTestOnUiThread(
         () -> {
           activity.followAt(word);
           if (scrollAnimation() != null) scrollAnimation().end();
         });
-    checkGlide(true);
+    checkGlide(true, 1);
     assertEquals(-1, lockedWord());
     assertFalse(label().contains("Following"));
     assertFollowingRows(book, book.pageFirst[4]);
@@ -814,50 +848,50 @@ public final class RecordedRecitation extends InstrumentationTestCase {
   private void assertFollowingRows(Mushaf book, int position) throws Exception {
     Bitmap frame = hudFrame();
     int panelY = 220 + activity.getSharedPreferences("reader", 0).getInt("height", 0) * 17;
-    int current = book.lineAt(position);
+    ReadingRows layout = new ReadingRows(book, activity.getAssets());
+    int current = layout.rowAtLine(book.lineAt(position));
     for (int row = 0; row < 4; row++) {
       int index = current - 1 + row;
-      if (index < 0 || index >= book.lines.size()) {
+      if (index < 0 || index >= layout.size()) {
         for (int y = panelY + row * 48; y < panelY + (row + 1) * 48; y += 2)
           for (int x = 12; x < 458; x += 2) assertEquals(Color.BLACK, frame.getPixel(x, y));
         continue;
       }
-      Mushaf.PrintedLine line = book.lines.get(index);
-      Bitmap page;
-      try (InputStream in =
-          activity
-              .getAssets()
-              .open(String.format(java.util.Locale.ROOT, "pages/%03d.webp", line.page()))) {
-        page = BitmapFactory.decodeStream(in);
-      }
-      float h = line.bottomPx() - line.topPx(), scale = Math.min(446f / page.getWidth(), 48f / h);
-      float left = 235 - page.getWidth() * scale / 2,
-          top = panelY + 48 * row + (48 - h * scale) / 2;
-      int ink = 0, matches = 0;
-      // Short closing lines can have very few bright pixels, so sample every pixel.
-      for (int y = (int) Math.ceil(top) + 1; y < top + h * scale - 1; y++)
-        for (int x = (int) Math.ceil(left) + 1; x < left + page.getWidth() * scale - 1; x++) {
-          if (Color.green(
-                  page.getPixel(
-                      (int) ((x + .5f - left) / scale),
-                      line.topPx() + (int) ((y + .5f - top) / scale)))
-              > 200) {
-            ink++;
-            if (Color.green(frame.getPixel(x, y)) > 70) matches++;
-          }
-        }
-      assertTrue(
-          "Printed text in row "
-              + (row + 1)
-              + " matches page "
-              + line.page()
-              + " ("
-              + matches
-              + "/"
-              + ink
-              + ")",
-          ink > 35 && matches > ink * .80);
+      assertPrintedRow(
+          frame, panelY + row * 48, layout.get(index), "Printed text in row " + (row + 1));
     }
+  }
+
+  private void assertPrintedRow(
+      Bitmap frame, int rowY, ReadingRows.Row row, String description) throws Exception {
+    Bitmap page;
+    try (InputStream in =
+        activity
+            .getAssets()
+            .open(String.format(java.util.Locale.ROOT, "pages/%03d.webp", row.page()))) {
+      page = BitmapFactory.decodeStream(in);
+    }
+    float h = row.height();
+    float scale = Math.min(446f / page.getWidth(), 48f / h);
+    float left = 235 - page.getWidth() * scale / 2;
+    float top = rowY + (48 - h * scale) / 2;
+    int ink = 0, matches = 0;
+    // Short closing lines can have very few bright pixels, so sample every pixel.
+    for (int y = (int) Math.ceil(top) + 1; y < top + h * scale - 1; y++) {
+      int sourceY = row.topPx() + (int) ((y + .5f - top) / scale);
+      if (row.gapTopPx() > 0 && sourceY >= row.gapTopPx())
+        sourceY += row.gapBottomPx() - row.gapTopPx();
+      for (int x = (int) Math.ceil(left) + 1; x < left + page.getWidth() * scale - 1; x++) {
+        if (Color.green(page.getPixel((int) ((x + .5f - left) / scale), sourceY)) > 200) {
+          ink++;
+          if (Color.green(frame.getPixel(x, y)) > 70) matches++;
+        }
+      }
+    }
+    page.recycle();
+    assertTrue(
+        description + " on page " + row.page() + " (" + matches + "/" + ink + ")",
+        ink > 35 && matches > ink * .80);
   }
 
   private Bitmap hudFrame() {

@@ -72,6 +72,21 @@ def cuts(image, words_by_line, source_height):
         yield number, top, bottom
 
 
+def opening_crop(image, start, end):
+    # The heading and any unnumbered Basmala are printed in the gap above the verse.
+    # Trim empty margins and close the oversized gap on the decorated opening pages.
+    ink = image.crop((0, start, image.width, end)).convert("L")
+    ink = ink.point(lambda level: 255 if level > 100 else 0)
+    _, top, _, bottom = ink.getbbox()
+    rows = [
+        y for y in range(top, bottom)
+        if ink.crop((0, y, ink.width, y + 1)).getbbox()
+    ]
+    left, right = max(itertools.pairwise(rows), key=lambda pair: pair[1] - pair[0])
+    gap = (start + left + 4, start + right - 3) if right - left > 60 else (0, 0)
+    return start + max(0, top - 2), start + min(ink.height, bottom + 2), *gap
+
+
 def main(bundle):
     checksums = (bundle / "CHECKSUMS.txt").read_bytes()
     assert (
@@ -82,10 +97,14 @@ def main(bundle):
         reversed(line.split("  ", 1)) for line in checksums.decode().splitlines()
     )
     speech = defaultdict(list)
+    opening_words = {}
     for i, row in enumerate((ASSETS / "words.tsv").read_text("utf-8").splitlines()):
-        s, a, _, p, _, text = row.split("\t")
+        s, a, word, p, _, text = row.split("\t")
+        if a == "1" and word == "1":
+            opening_words[i] = int(s)
         speech[int(p), f"{s}:{a}"].append((i, text))
     rows = []
+    openings = []
     previous = -1
     for page in range(1, 605):
         name = f"index/by-page/{page:03}.json"
@@ -105,12 +124,22 @@ def main(bundle):
                 starts.setdefault(line, i)
                 last_line, previous = line, i
         with Image.open(ASSETS / f"pages/{page:03}.webp") as image:
+            previous_bottom = 0
             for line, top, bottom in cuts(
                 image, printed_lines, float(doc["view_box"].split()[3])
             ):
-                rows.append(f"{starts[line]}\t{top}\t{bottom}\n")
+                word = starts[line]
+                rows.append(f"{word}\t{top}\t{bottom}\n")
+                if word in opening_words:
+                    assert opening_words[word] == len(openings) + 1
+                    openings.append(opening_crop(image, previous_bottom, top))
+                previous_bottom = bottom
     assert not speech
+    assert len(openings) == 114
     (ASSETS / "lines.tsv").write_text("".join(rows), encoding="ascii", newline="\n")
+    (ASSETS / "surah-openings.tsv").write_text(
+        "".join("\t".join(map(str, crop)) + "\n" for crop in openings), encoding="ascii"
+    )
     print(
         f"{len(rows)} printed lines mapped to {previous + 1} word positions on 604 pages"
     )

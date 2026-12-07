@@ -97,6 +97,7 @@ public final class ReaderActivity extends Activity {
   private final Handler main = new Handler(Looper.getMainLooper());
   private SharedPreferences prefs;
   private Mushaf book;
+  private ReadingRows readingRows;
   private Hud hud;
   private Screen screen = Screen.READER;
   private Mode mode = Mode.READY;
@@ -118,7 +119,7 @@ public final class ReaderActivity extends Activity {
   private static final int ROW_HEIGHT = 48, ROW_COUNT = 4;
   private static final int HIGHEST_DISPLAY_POSITION = -5;
   private int followedLine = -1;
-  private float displayedLine;
+  private float displayedRow;
   private ValueAnimator followScroll;
   private Bitmap outgoingPanel;
   private float scrollStart;
@@ -165,16 +166,18 @@ public final class ReaderActivity extends Activity {
             () -> {
               try {
                 Mushaf loaded = new Mushaf(getAssets());
+                ReadingRows loadedRows = new ReadingRows(loaded, getAssets());
                 runOnUiThread(
                     () -> {
                       if (isDestroyed()) return;
                       book = loaded;
+                      readingRows = loadedRows;
                       offset = Math.max(book.top[page], Math.min(offset, book.scrollLimit(page)));
                       int savedLine = prefs.getInt("line", -1);
                       if (savedLine >= 0
                           && savedLine < book.lines.size()
                           && book.lines.get(savedLine).page() == page)
-                        displayedLine = followedLine = savedLine;
+                        setReadingLine(savedLine);
                       status = "";
                       refresh();
                     });
@@ -372,7 +375,12 @@ public final class ReaderActivity extends Activity {
     while (line + 1 < book.lines.size()
         && book.lines.get(line + 1).page() == page
         && book.words.get(book.lines.get(line).firstWord()).y() < offset) line++;
-    displayedLine = followedLine = line;
+    setReadingLine(line);
+  }
+
+  private void setReadingLine(int line) {
+    followedLine = line;
+    displayedRow = readingRows.rowAtLine(line);
   }
 
   private void updateReadingPosition() {
@@ -388,8 +396,9 @@ public final class ReaderActivity extends Activity {
 
   private void scrollToLine(int target) {
     if (target == followedLine) return;
-    float distance = target - displayedLine;
-    // Nearby matches share real printed lines. For a new passage, slide one screenful
+    int targetRow = readingRows.rowAtLine(target);
+    float distance = targetRow - displayedRow;
+    // Nearby matches share printed rows. For a new passage, slide one screenful
     // directly from the visible text into its destination without rendering intervening pages.
     boolean capture = outgoingPanel != null || Math.abs(distance) > ROW_COUNT;
     Bitmap outgoing = capture ? hud.captureReadingPanel() : null;
@@ -397,17 +406,17 @@ public final class ReaderActivity extends Activity {
     distance = Math.max(-ROW_COUNT, Math.min(ROW_COUNT, distance));
     followedLine = target;
     updateReadingPosition();
-    displayedLine = scrollStart = target - distance;
+    displayedRow = scrollStart = targetRow - distance;
     outgoingPanel = outgoing;
     outgoingPaint.setAlpha(255);
-    followScroll = ValueAnimator.ofFloat(scrollStart, target);
+    followScroll = ValueAnimator.ofFloat(scrollStart, targetRow);
     followScroll.setDuration(190 + Math.round(40 * Math.abs(distance)));
     followScroll.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
     followScroll.addUpdateListener(
         a -> {
-          displayedLine = (float) a.getAnimatedValue();
+          displayedRow = (float) a.getAnimatedValue();
           // Blend out a long jump interrupted by a nearby match or swipe.
-          if (outgoingPanel != null && Math.abs(target - scrollStart) < ROW_COUNT)
+          if (outgoingPanel != null && Math.abs(targetRow - scrollStart) < ROW_COUNT)
             outgoingPaint.setAlpha(Math.round(255 * (1 - a.getAnimatedFraction())));
           hud.invalidate();
         });
@@ -415,7 +424,7 @@ public final class ReaderActivity extends Activity {
         new AnimatorListenerAdapter() {
           @Override
           public void onAnimationEnd(Animator animation) {
-            displayedLine = target;
+            displayedRow = targetRow;
             outgoingPanel = null;
             followScroll = null;
             hud.invalidate();
@@ -513,7 +522,7 @@ public final class ReaderActivity extends Activity {
       case SURAHS -> {
         surahPageSelected = true;
         preferredSurah = surah;
-        displayedLine = followedLine = book.lineAt(book.firstWord[surah]);
+        setReadingLine(book.lineAt(book.firstWord[surah]));
         updateReadingPosition();
         mode = Mode.MANUAL;
         screen = Screen.READER;
@@ -1039,33 +1048,43 @@ public final class ReaderActivity extends Activity {
     private void drawFollowingLines(Canvas canvas) {
       canvas.save();
       canvas.clipRect(12, 220, 458, 220 + ROW_COUNT * ROW_HEIGHT);
-      int first = (int) Math.floor(displayedLine) - 1;
-      int limit = (int) Math.ceil(displayedLine) - 1 + ROW_COUNT;
+      int first = (int) Math.floor(displayedRow) - 1;
+      int limit = (int) Math.ceil(displayedRow) - 1 + ROW_COUNT;
       for (int index = first; index < limit; index++) {
-        if (index < 0 || index >= book.lines.size()) continue;
-        Mushaf.PrintedLine line = book.lines.get(index);
-        Bitmap image = pageImage(line.page());
+        if (index < 0 || index >= readingRows.size()) continue;
+        ReadingRows.Row row = readingRows.get(index);
+        Bitmap image = pageImage(row.page());
         if (image == null) continue;
-        Rect src = new Rect(0, line.topPx(), image.getWidth(), line.bottomPx());
-        float scale = Math.min(446f / src.width(), (float) ROW_HEIGHT / src.height());
-        float halfWidth = src.width() * scale / 2;
-        float halfHeight = src.height() * scale / 2;
-        float centerY = 220 + (index - displayedLine + 1.5f) * ROW_HEIGHT;
+        float scale = Math.min(446f / image.getWidth(), (float) ROW_HEIGHT / row.height());
+        float centerY = 220 + (index - displayedRow + 1.5f) * ROW_HEIGHT;
+        float top = centerY - row.height() * scale / 2;
         paint.setColor(Color.WHITE);
         paint.setColorFilter(green);
-        canvas.drawBitmap(
-            image,
-            src,
-            new RectF(235 - halfWidth, centerY - halfHeight, 235 + halfWidth, centerY + halfHeight),
-            paint);
+        if (row.gapTopPx() > 0) {
+          drawRowSlice(canvas, image, row.topPx(), row.gapTopPx(), top, scale);
+          top += (row.gapTopPx() - row.topPx()) * scale;
+          drawRowSlice(canvas, image, row.gapBottomPx(), row.bottomPx(), top, scale);
+        } else {
+          drawRowSlice(canvas, image, row.topPx(), row.bottomPx(), top, scale);
+        }
         paint.setColorFilter(null);
       }
       if (outgoingPanel != null) {
-        float y = 220 + (scrollStart - displayedLine) * ROW_HEIGHT;
+        float y = 220 + (scrollStart - displayedRow) * ROW_HEIGHT;
         canvas.drawBitmap(
             outgoingPanel, null, new RectF(12, y, 458, y + ROW_COUNT * ROW_HEIGHT), outgoingPaint);
       }
       canvas.restore();
+    }
+
+    private void drawRowSlice(
+        Canvas canvas, Bitmap image, int start, int end, float top, float scale) {
+      float halfWidth = image.getWidth() * scale / 2;
+      canvas.drawBitmap(
+          image,
+          new Rect(0, start, image.getWidth(), end),
+          new RectF(235 - halfWidth, top, 235 + halfWidth, top + (end - start) * scale),
+          paint);
     }
 
     private void drawPageSlice(Canvas c, int number, float start, float panelY, float end) {

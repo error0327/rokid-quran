@@ -7,9 +7,9 @@ Read the 604-page Madinah Hafs mushaf on display-equipped Rokid Glasses. Swipe t
 
 | Following a recitation | English controls | Arabic controls |
 | --- | --- | --- |
-| <img src="design/screenshots/voice-follow-four-lines.png" width="225" alt="Four printed lines of Al-Ikhlas on page 604, following ayah 3"> | <img src="design/screenshots/waveform-english.png" width="225" alt="Al-Fatihah with English labels and a live microphone waveform at the lower right"> | <img src="design/screenshots/waveform-arabic.png" width="225" alt="Al-Fatihah with Arabic labels and a live microphone waveform at the lower left"> |
+| <img src="design/screenshots/voice-follow-four-lines.png" width="225" alt="The end of Al-Ikhlas followed by the printed heading and Basmala of Al-Falaq"> | <img src="design/screenshots/waveform-english.png" width="225" alt="Al-Fatihah with English labels and a live microphone waveform at the lower right"> | <img src="design/screenshots/waveform-arabic.png" width="225" alt="Al-Fatihah with Arabic labels and a live microphone waveform at the lower left"> |
 
-*Screenshots from a 480 × 640 Android emulator. The interface language changes the controls. The mushaf keeps its printed Arabic text, line breaks, ayah markers, and page numbers.*
+*Screenshots of the development build on a 480 × 640 Android emulator. The interface language changes the controls. The mushaf keeps its printed Arabic text, surah headings, line breaks, ayah markers, and page numbers.*
 
 ## Install with Hi Rokid
 
@@ -35,7 +35,7 @@ If your version only offers installation here, open **Remote Control** in Toolbo
 | What you want to do | How |
 | --- | --- |
 | Read or find a surah | Choose **Open Quran** to resume, or **Surahs** to browse the Arabic and English index. Each swipe glides forward or backward by one printed line, even across a page break. **Full printed page** shows the whole page. |
-| Follow your voice | Tap in the reader and recite a few words. Once the app recognizes the passage, the line you are reciting appears in the second of four rows. If you swipe while listening, the app searches the new second row and the two rows below it. Tap again to stop the microphone and keep your place. |
+| Follow your voice | Tap in the reader and recite a few words. The matched verse line appears in the second row. Surah headings and any printed Basmala appear before the opening verse. If you swipe while listening, the app searches the selected verse line and the next two verse lines. Tap again to stop the microphone and keep your place. |
 | Follow a reciter across the room | Choose **Settings → Audio source → Open hall reading**, then tap in the reader to listen. The waveform shows the sound reaching the microphone while the app looks for a match. |
 | Read at a steady pace | Choose **Silent auto-scroll**. Swipe forward to speed up or backward to slow down. Tap to pause or resume. |
 | Navigate or leave | In a menu, swipe one item at a time and tap to select. Double-tap in the reader to return to the menu. Double-tap in the main menu to exit. |
