@@ -380,7 +380,7 @@ final class Reciter {
     long unmatchedSpeech = 0;
     long countedThrough = anchorMs * RATE / 1000;
     boolean retried = false;
-    while (true) {
+    while (!alignment.awaitsPassageAfterFatiha()) {
       int speech = input.read(read, chunk, countedThrough);
       if (speech < 0) return;
       unmatchedSpeech += speech;

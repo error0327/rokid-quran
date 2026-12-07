@@ -367,6 +367,13 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     await("page 604, Following  ·  112:1", 65000);
   }
 
+  public void testFatihaFollowedByADistantSurah() throws Exception {
+    selectSurah(1);
+    play(read(new File(activity.getFilesDir(), "fatiha-and-next.pcm")));
+    await("page 1, Following  ·  1:7", 45000);
+    await("page 604, Following  ·  112:1", 20000);
+  }
+
   public void testDistinctiveFirstSecondFindsAlIkhlas() throws Exception {
     short[] clip = read(new File(activity.getFilesDir(), "muaiqly-112001.pcm"));
     assertTrue(clip.length >= 16000);

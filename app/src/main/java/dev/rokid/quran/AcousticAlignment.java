@@ -56,6 +56,10 @@ final class AcousticAlignment {
     return confirmedTime;
   }
 
+  boolean awaitsPassageAfterFatiha() {
+    return search.awaitsPassageAfterFatiha();
+  }
+
   void frame(FloatBuffer scores, int base, long time) {
     int top = BLANK;
     for (int i = 0; i < BLANK; i++) if (scores.get(base + i) > scores.get(base + top)) top = i;
@@ -185,6 +189,7 @@ final class AcousticAlignment {
   }
 
   private void accept(int word, long time) {
+    if (awaitsPassageAfterFatiha()) return;
     committed = true;
     confirmedTime = time;
     if (word == search.position()) return;

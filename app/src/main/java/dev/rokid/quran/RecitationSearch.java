@@ -1,6 +1,7 @@
 package dev.rokid.quran;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 /** Search state for one microphone session. Times refer to captured voice, before decoding. */
 final class RecitationSearch {
@@ -9,6 +10,8 @@ final class RecitationSearch {
   private static final List<String> TASMI = Mushaf.queryWords("سمع الله لمن حمده");
 
   private final Mushaf book;
+  private final int lastFatihaWord;
+  private final List<String> fatihaEnding;
   private int openingPage;
   private int manualLine = -1;
   private int position = -1;
@@ -19,10 +22,19 @@ final class RecitationSearch {
   RecitationSearch(Mushaf book, int openingPage) {
     this.book = book;
     this.openingPage = openingPage;
+    lastFatihaWord = book.firstWord[2] - 1;
+    fatihaEnding =
+        book.words.subList(lastFatihaWord - 2, lastFatihaWord + 1).stream()
+            .map(Mushaf.Word::text)
+            .collect(Collectors.toList());
   }
 
   int position() {
     return position;
+  }
+
+  boolean awaitsPassageAfterFatiha() {
+    return position == lastFatihaWord;
   }
 
   // A swipe selects a search window, without confirming any of its words.
@@ -48,7 +60,7 @@ final class RecitationSearch {
   int heard(String text, long voiceStartMs, long voiceEndMs) {
     List<String> words = Mushaf.queryWords(text);
     // Rolling windows can contain both a movement phrase and the next recitation.
-    int movementEnd = Math.max(lastPhraseEnd(words, TAKBIR), lastPhraseEnd(words, TASMI));
+    int movementEnd = lastMovementEnd(words);
     // Prayer speech alone never changes the scope or refreshes the recitation time.
     int prefix = 0;
     while (prefix < words.size()) {
@@ -69,21 +81,51 @@ final class RecitationSearch {
     int anchor = position;
     if (resumed && voiceStartMs - lastRecitationMs >= PAUSE_MS) anchor = -1;
 
-    int found = book.locate(words, anchor, openingPage, manualLine);
+    // A rolling window can finish Al-Fatiha and begin the next passage in one decode.
+    // Confirm the ending in the current scope before searching the following words globally.
+    int ending = lastPhraseEnd(words, fatihaEnding);
+    boolean afterFatiha =
+        anchor == lastFatihaWord
+            || (ending > 0
+                && (book.locate(fatihaEnding, anchor, openingPage, manualLine) == lastFatihaWord
+                    // The last printed line starts with the final two words.
+                    || book.locate(
+                            fatihaEnding.subList(1, fatihaEnding.size()),
+                            anchor,
+                            openingPage,
+                            manualLine)
+                        == lastFatihaWord));
+    if (afterFatiha) {
+      words = words.subList(ending, words.size());
+      movementEnd = lastMovementEnd(words);
+    }
+
+    int searchAnchor = afterFatiha ? -1 : anchor;
+    int searchPage = afterFatiha ? 0 : openingPage;
+    int searchLine = afterFatiha ? -1 : manualLine;
+    int found = book.locate(words, searchAnchor, searchPage, searchLine);
     if (movementEnd > 0 && !exactPassage(words, found)) {
       // The same words can occur within a verse (e.g. 9:72). Keep a complete Quran match.
       // Otherwise discard the movement phrase and old words before it in the rolling window.
       newPhrase = true;
-      if (movementEnd == words.size()) return -1;
-      if (voiceStartMs - lastRecitationMs >= PAUSE_MS) anchor = -1;
+      if (movementEnd == words.size() && !afterFatiha) return -1;
+      if (voiceStartMs - lastRecitationMs >= PAUSE_MS) searchAnchor = -1;
       found =
-          book.locate(words.subList(movementEnd, words.size()), anchor, openingPage, manualLine);
+          book.locate(
+              words.subList(movementEnd, words.size()), searchAnchor, searchPage, searchLine);
     }
-    position = anchor;
+    if (afterFatiha) {
+      // Keep the confirmed ending until a different passage has enough evidence.
+      if (found <= lastFatihaWord) found = awaitsPassageAfterFatiha() ? -1 : lastFatihaWord;
+    } else position = searchAnchor;
     lastSpeechMs = voiceEndMs;
     newPhrase = false;
     if (found >= 0) aligned(found, voiceEndMs);
     return found;
+  }
+
+  private static int lastMovementEnd(List<String> words) {
+    return Math.max(lastPhraseEnd(words, TAKBIR), lastPhraseEnd(words, TASMI));
   }
 
   private boolean exactPassage(List<String> words, int end) {

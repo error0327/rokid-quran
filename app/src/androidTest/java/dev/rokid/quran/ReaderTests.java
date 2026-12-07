@@ -222,6 +222,47 @@ public final class ReaderTests extends InstrumentationTestCase {
     assertEquals(72, book.words.get(inside).ayah());
   }
 
+  public void testCompletedFatihaAllowsOneNewPassageBeforeThePauseThreshold() throws Exception {
+    Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
+    RecitationSearch search = new RecitationSearch(book, 1);
+    String ending = "غير المغضوب عليهم ولا الضالين";
+    String midSurah = "من ذا الذي يشفع عنده إلا بإذنه";
+    int penultimate = book.firstWord[2] - 2;
+    int lastFatihaWord = penultimate + 1;
+
+    assertEquals(penultimate, search.heard("غير المغضوب عليهم ولا", 0, 2000));
+    assertEquals(-1, search.heard(midSurah, 2200, 3800));
+    assertEquals(lastFatihaWord, search.heard(ending, 4000, 5900));
+    assertEquals(-1, search.heard(ending, 5800, 6500));
+    assertEquals(-1, search.heard("فبأي آلاء ربكما تكذبان", 6800, 8200));
+    assertEquals(lastFatihaWord, search.position());
+
+    int nextPassage = search.heard(midSurah, 8300, 10000);
+    assertTrue(nextPassage >= 0);
+    assertEquals(2, book.words.get(nextPassage).surah());
+    assertEquals(255, book.words.get(nextPassage).ayah());
+    assertEquals(-1, search.heard("قل هو الله أحد", 10500, 12100));
+    assertEquals(nextPassage, search.position());
+
+    assertEquals(lastFatihaWord, search.heard(ending, 36000, 38000));
+    int secondPassage = search.heard("قل هو الله أحد", 39000, 40300);
+    assertTrue(secondPassage >= 0);
+    assertEquals(112, book.words.get(secondPassage).surah());
+  }
+
+  public void testFatihaAndNextPassageCanShareATranscript() throws Exception {
+    Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
+    RecitationSearch search = new RecitationSearch(book, 1);
+    int lastFatihaWord = book.firstWord[2] - 1;
+    int nearEnd = search.heard("صراط الذين أنعمت عليهم", 0, 2000);
+    assertEquals(lastFatihaWord - 5, nearEnd);
+
+    int nextPassage =
+        search.heard("غير المغضوب عليهم ولا الضالين آمين قل هو الله أحد", 2100, 5500);
+    assertTrue(nextPassage >= 0);
+    assertEquals(112, book.words.get(nextPassage).surah());
+  }
+
   public void testPrintedLinesAndPageBoundaries() throws Exception {
     Mushaf book = new Mushaf(getInstrumentation().getTargetContext().getAssets());
     int last = book.pageFirst[4] - 1;

@@ -29,3 +29,5 @@ Use Alafasy 2:6 as `qa-2-6-3.pcm` for the four-row alignment check. Stage Alafas
 For the first-second acquisition check, stage Maher Al-Muaiqly's 112:1 as `muaiqly-112001.pcm`. The test feeds exactly one second of that recording and waits for the correct ayah. [EveryAyah recording](https://everyayah.com/data/MaherAlMuaiqly128kbps/112001.mp3)
 
 For the similar-ayah regression, concatenate the same reciter's 94:5 through 94:8 in order as 16 kHz mono PCM and stage the result as `muaiqly-94-5-8.pcm`. The test checks the four ayahs in sequence.
+
+For the prayer transition check, concatenate Alafasy’s 1:1 through 1:7 followed by 112:1 as 16 kHz mono PCM and stage it as `fatiha-and-next.pcm`. After the last word of Al-Fatiha, the app searches the full Quran for the next confident passage, then resumes three-line tracking from that match.
