@@ -3,13 +3,13 @@
 
 Read the 604-page Madinah Hafs mushaf on display-equipped Rokid Glasses. Swipe through the printed Arabic pages, let them scroll at your pace, or recite aloud and let the reader find your place. All 114 surahs and both speech models are on the glasses. Reading and recitation work offline.
 
-**[Download Quran.apk · 274.5 MB](https://github.com/error0327/rokid-quran/releases/download/v0.1.32/Quran.apk)** · [Release notes for 0.1.32](https://github.com/error0327/rokid-quran/releases/tag/v0.1.32)
+**[Download Quran.apk · 275.5 MB](https://github.com/error0327/rokid-quran/releases/download/v0.1.33/Quran.apk)** · [Release notes for 0.1.33](https://github.com/error0327/rokid-quran/releases/tag/v0.1.33)
 
 | Following a recitation | English controls | Arabic controls |
 | --- | --- | --- |
 | <img src="design/screenshots/voice-follow-four-lines.png" width="225" alt="The end of Al-Ikhlas followed by the printed heading and Basmala of Al-Falaq"> | <img src="design/screenshots/waveform-english.png" width="225" alt="Al-Fatihah with English labels and a live microphone waveform at the lower right"> | <img src="design/screenshots/waveform-arabic.png" width="225" alt="Al-Fatihah with Arabic labels and a live microphone waveform at the lower left"> |
 
-*Screenshots of the development build on a 480 × 640 Android emulator. The interface language changes the controls. The mushaf keeps its printed Arabic text, surah headings, line breaks, ayah markers, and page numbers.*
+*Screenshots on a 480 × 640 Android emulator. The interface language changes the controls. The mushaf keeps its printed Arabic text, surah headings, line breaks, ayah markers, and page numbers.*
 
 ## Install with Hi Rokid
 
@@ -44,8 +44,10 @@ A fresh installation uses **Personal reading**, **High** microphone sensitivity,
 
 Voice following estimates your location and can skip words or take longer to match quiet or repeated phrases. The microphone stops when you leave the app. [Recitation tests on the glasses](https://github.com/error0327/rokid-quran/blob/v0.1.32/docs/glasses-microphone-follow.md)
 
+After Al-Fatiha, the reader can locate the next passage anywhere in the Quran and then resume tracking nearby lines. It can also search the entire Quran when a fresh phrase starts at least 20 seconds after the last confirmed recitation.
+
 ## Source and credits
 
 This release uses the King Fahd Complex’s Madinah Hafs page artwork via Quran.ws, the Tarteel Arabic Quran Whisper model, and Yousif Gamal’s Tilawi streaming acoustic model. Tilawi is distributed under CC BY-NC 4.0. The release APK is the signed debug build tested on the emulator.
 
-[Source for version 0.1.32](https://github.com/error0327/rokid-quran/tree/v0.1.32) · [Build instructions, component credits, and tests](https://github.com/error0327/rokid-quran/blob/v0.1.32/docs/development.md) · [Bundled notices](https://github.com/error0327/rokid-quran/tree/v0.1.32/app/src/main/assets/notices)
+[Source for version 0.1.33](https://github.com/error0327/rokid-quran/tree/v0.1.33) · [Build instructions, component credits, and tests](https://github.com/error0327/rokid-quran/blob/v0.1.33/docs/development.md) · [Bundled notices](https://github.com/error0327/rokid-quran/tree/v0.1.33/app/src/main/assets/notices)
