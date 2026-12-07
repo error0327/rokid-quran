@@ -41,7 +41,7 @@
     <string name="display_height">"Height %1$d"</string>
     <string name="browse_hint">"Swipe to browse  ·  Tap to select"</string>
     <string name="menu_hint">"Tap to select  ·  Double-tap to exit"</string>
-    <string name="mic_loading">"Mic open · loading recognizer…"</string>
+    <string name="recognizer_loading">"Loading recitation recognizer…"</string>
     <string name="mic_ready">"Mic ready · recite a few words"</string>
     <string name="mic_quiet">"Mic quiet · recite a little louder"</string>
     <string name="mic_no_signal">"No mic signal · tap to stop"</string>

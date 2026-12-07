@@ -113,6 +113,8 @@ public final class ReaderActivity extends Activity {
   private float offset;
   private String status;
   private Reciter reciter;
+  private Reciter.Models recognizer = new Reciter.Models();
+  private boolean microphoneReady;
   private static final int ROW_HEIGHT = 48, ROW_COUNT = 4;
   private static final int HIGHEST_DISPLAY_POSITION = -5;
   private int followedLine = -1;
@@ -197,6 +199,8 @@ public final class ReaderActivity extends Activity {
   @Override
   protected void onStop() {
     unregisterReceiver(batteryReceiver);
+    recognizer.release();
+    recognizer = new Reciter.Models();
     super.onStop();
   }
 
@@ -204,6 +208,7 @@ public final class ReaderActivity extends Activity {
   public void onResume() {
     super.onResume();
     foreground = true;
+    if (screen == Screen.READER) recognizer.prepare(ui);
   }
 
   @Override
@@ -261,6 +266,7 @@ public final class ReaderActivity extends Activity {
 
   private void stopMic() {
     generation++;
+    microphoneReady = false;
     if (reciter != null) {
       reciter.stop();
       reciter = null;
@@ -287,7 +293,8 @@ public final class ReaderActivity extends Activity {
     alignReadingLines();
     screen = Screen.READER;
     mode = Mode.LISTEN;
-    status = ui.getString(R.string.opening_mic);
+    status =
+        ui.getString(recognizer.isReady() ? R.string.opening_mic : R.string.recognizer_loading);
     refresh();
     final int session = generation;
     RecitationSearch search = new RecitationSearch(book, surahPageSelected ? page : 0);
@@ -295,6 +302,7 @@ public final class ReaderActivity extends Activity {
     reciter =
         new Reciter(
             ui,
+            recognizer,
             openHall,
             sensitivity,
             book,
@@ -304,9 +312,19 @@ public final class ReaderActivity extends Activity {
             },
             new Reciter.Listener() {
               public void status(String s) {
+                updateStatus(s, false);
+              }
+
+              public void ready(String s) {
+                updateStatus(s, true);
+              }
+
+              private void updateStatus(String s, boolean ready) {
                 main.post(
                     () -> {
-                      if (session == generation && lock < 0 && !s.equals(status)) {
+                      if (session != generation) return;
+                      if (ready) microphoneReady = true;
+                      if (lock < 0 && !s.equals(status)) {
                         status = s;
                         refresh();
                       }
@@ -473,6 +491,7 @@ public final class ReaderActivity extends Activity {
             alignReadingLines();
             mode = Mode.MANUAL;
             screen = Screen.READER;
+            recognizer.prepare(ui);
           }
           case 1 -> {
             surah = displayedSurah();
@@ -487,6 +506,7 @@ public final class ReaderActivity extends Activity {
             followedLine = -1;
             screen = Screen.READER;
             mode = Mode.OVERVIEW;
+            recognizer.prepare(ui);
           }
         }
       }
@@ -497,6 +517,7 @@ public final class ReaderActivity extends Activity {
         updateReadingPosition();
         mode = Mode.MANUAL;
         screen = Screen.READER;
+        recognizer.prepare(ui);
         save();
       }
       case CHOICE -> {
@@ -568,7 +589,7 @@ public final class ReaderActivity extends Activity {
         if (mode == Mode.LISTEN) {
           reciter.refocus(target);
           lock = -1;
-          status = ui.getString(R.string.mic_ready);
+          if (microphoneReady) status = ui.getString(R.string.mic_ready);
         }
         scrollToLine(target);
         save();
@@ -988,7 +1009,7 @@ public final class ReaderActivity extends Activity {
     }
 
     private void drawReaderFooter(Canvas c, float baseline) {
-      if (mode != Mode.LISTEN || reciter == null) {
+      if (!microphoneReady) {
         label(c, footer(), 18, baseline, 19, quiet, Paint.Align.LEFT);
         return;
       }

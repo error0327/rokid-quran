@@ -62,8 +62,7 @@ public final class MicrophoneProbe extends InstrumentationTestCase {
           getInstrumentation().runOnMainSync(hud::performClick);
           tapped = true;
         }
-        // Live input can have buffered speech by the time the models load. In that case
-        // the ready label is immediately replaced by the first matching status.
+        // Handle input that advances to matching between two polls of the ready label.
         if (ready == 0
             && (label[0].contains("Mic ready")
                 || label[0].contains("finding ayah")

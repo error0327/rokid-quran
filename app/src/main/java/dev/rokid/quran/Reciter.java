@@ -1,27 +1,37 @@
 package dev.rokid.quran;
 
+import android.Manifest;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.media.*;
 import android.os.SystemClock;
 import java.io.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 final class Reciter {
-  static {
+  static long load(String path) {
     System.loadLibrary("quran_recitation");
+    return loadNative(path);
   }
 
-  static native long load(String path);
+  private static native long loadNative(String path);
 
   static native String decode(long handle, short[] pcm);
 
   static native void cancel(long handle);
 
+  private static native void resetCancellation(long handle);
+
   static native void free(long handle);
 
   interface Listener {
     void status(String message);
+
+    default void ready(String message) {
+      status(message);
+    }
 
     int heard(String text, long voiceStartMs, long voiceEndMs);
 
@@ -33,6 +43,59 @@ final class Reciter {
   }
 
   private static final ExecutorService worker = Executors.newSingleThreadExecutor();
+
+  static final class Models {
+    // The inference worker owns both models. The UI only observes readiness.
+    private long whisper;
+    private AcousticModel acoustic;
+    private volatile boolean ready;
+    private Future<?> preparation;
+
+    boolean isReady() {
+      return ready;
+    }
+
+    void prepare(Context app) {
+      if (ready || (preparation != null && !preparation.isDone())) return;
+      preparation =
+          worker.submit(
+              () -> {
+                try {
+                  ensureLoaded(app);
+                } catch (Exception | LinkageError e) {
+                  android.util.Log.w("QuranModels", "Recognizer preparation failed", e);
+                }
+              });
+    }
+
+    private void ensureLoaded(Context app) throws IOException {
+      if (ready) return;
+      whisper = load(model(app).getPath());
+      if (whisper == 0) throw new IOException(app.getString(R.string.model_error));
+      try {
+        acoustic = new AcousticModel(app);
+      } catch (Exception | LinkageError unavailable) {
+        android.util.Log.w("QuranAcoustic", "Continuing with Whisper", unavailable);
+      }
+      ready = true;
+    }
+
+    void release() {
+      if (preparation != null) preparation.cancel(false);
+      worker.execute(
+          () -> {
+            if (acoustic != null) {
+              try {
+                acoustic.close();
+              } catch (Exception e) {
+                android.util.Log.w("QuranAcoustic", "Model close failed", e);
+              }
+            }
+            if (whisper != 0) free(whisper);
+          });
+    }
+  }
+
   private static final int RATE = 16000;
   private final short[] ring = new short[RATE * 6];
   private final Context app;
@@ -46,7 +109,7 @@ final class Reciter {
   private int nextBar;
   private final boolean[] acousticSpeech =
       new boolean[acousticRing.length / MicSensitivity.Detector.FRAME];
-  private AcousticModel acoustic;
+  private final Models models;
   private AcousticAlignment alignment;
   private boolean acousticUnavailable;
   private final boolean openHall;
@@ -67,6 +130,7 @@ final class Reciter {
 
   Reciter(
       Context context,
+      Models models,
       boolean openHall,
       MicSensitivity sensitivity,
       Mushaf book,
@@ -74,6 +138,7 @@ final class Reciter {
       java.util.function.IntConsumer display,
       Listener events) {
     app = context;
+    this.models = models;
     this.openHall = openHall;
     this.sensitivity = sensitivity;
     this.events = events;
@@ -129,25 +194,29 @@ final class Reciter {
     Thread capture = null;
     try {
       if (stopped) return;
-      Input input = source == null ? openMicrophone() : source;
-      capture = new Thread(() -> capture(input), "Quran microphone");
-      capture.start();
-      events.status(app.getString(R.string.mic_loading));
-      long local = load(model(app).getPath());
-      if (local == 0) throw new IOException(app.getString(R.string.model_error));
-      synchronized (this) {
-        handle = local;
-      }
-      if (!stopped) {
+      models.ensureLoaded(app);
+      if (stopped) return;
+      acousticUnavailable = models.acoustic == null;
+      if (!acousticUnavailable) {
         try {
-          acoustic = new AcousticModel(app);
           alignment = new AcousticAlignment(app.getAssets(), book, search, this::displayWord);
         } catch (Exception | LinkageError unavailable) {
           acousticUnavailable = true;
           android.util.Log.w("QuranAcoustic", "Continuing with Whisper", unavailable);
         }
       }
-      events.status(micStatus(R.string.mic_ready));
+      long local = models.whisper;
+      synchronized (this) {
+        if (stopped) return;
+        resetCancellation(local);
+        handle = local;
+      }
+      events.status(app.getString(R.string.opening_mic));
+      Input input = source == null ? openMicrophone() : source;
+      if (stopped) return;
+      capture = new Thread(() -> capture(input), "Quran microphone");
+      capture.start();
+      events.ready(micStatus(R.string.mic_ready));
       long readyAt = SystemClock.elapsedRealtime();
       String lastHint = "";
       long last = 0, lastVoice = 0, flushedVoice = 0;
@@ -232,13 +301,6 @@ final class Reciter {
             e.getMessage() == null ? app.getString(R.string.mic_unavailable) : e.getMessage());
     } finally {
       stop();
-      if (acoustic != null) {
-        try {
-          acoustic.close();
-        } catch (Exception e) {
-          android.util.Log.w("QuranAcoustic", "Model close failed", e);
-        }
-      }
       synchronized (this) {
         if (mic != null && mic.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) mic.stop();
       }
@@ -250,10 +312,7 @@ final class Reciter {
         }
       if (mic != null) mic.release();
       synchronized (this) {
-        if (handle != 0) {
-          free(handle);
-          handle = 0;
-        }
+        handle = 0;
       }
     }
   }
@@ -263,7 +322,11 @@ final class Reciter {
   private void followSound(long anchorMs) throws InterruptedException {
     try {
       trackSound(
-          acoustic, alignment, anchorMs, this::readAcoustic, active == null ? 0 : active.sample());
+          models.acoustic,
+          alignment,
+          anchorMs,
+          this::readAcoustic,
+          active == null ? 0 : active.sample());
     } catch (InterruptedException interrupted) {
       throw interrupted;
     } catch (Exception | LinkageError unavailable) {
@@ -404,6 +467,10 @@ final class Reciter {
   }
 
   private AudioRecord startRecorder(int source, int bufferSize, boolean room) throws IOException {
+    if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+        != PackageManager.PERMISSION_GRANTED) {
+      throw new SecurityException(app.getString(R.string.mic_permission));
+    }
     AudioRecord recorder =
         room
             ? new AudioRecord.Builder()
@@ -451,7 +518,10 @@ final class Reciter {
           // The four-channel input can still be available without direction control.
         }
       }
-      recorder.startRecording();
+      synchronized (this) {
+        if (stopped) throw new IOException(app.getString(R.string.mic_unavailable));
+        recorder.startRecording();
+      }
       if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING)
         throw new IOException(app.getString(R.string.mic_unavailable));
       if (room) {
@@ -569,7 +639,7 @@ final class Reciter {
       System.arraycopy(block, first, acousticRing, 0, n - first);
       captured += n;
       if (rms > 1) hasSignal = true;
-      // Keep the end of a phrase available while the model starts or is busy.
+      // Keep the end of a phrase available while recognition is busy.
       // A fresh phrase after a pause should not inherit words from the last one.
       if (sound && captured - lastVoiceFrame > RATE * 2L) {
         available = 0;

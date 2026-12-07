@@ -11,7 +11,7 @@ struct Engine {
     std::atomic<bool> stopped{false};
 };
 
-extern "C" JNIEXPORT jlong JNICALL Java_dev_rokid_quran_Reciter_load(JNIEnv *env, jclass, jstring path) {
+extern "C" JNIEXPORT jlong JNICALL Java_dev_rokid_quran_Reciter_loadNative(JNIEnv *env, jclass, jstring path) {
     const char *name = env->GetStringUTFChars(path, nullptr);
     auto config = whisper_context_default_params();
     config.use_gpu = false;
@@ -61,6 +61,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_dev_rokid_quran_Reciter_decode(JNIEnv 
 }
 extern "C" JNIEXPORT void JNICALL Java_dev_rokid_quran_Reciter_cancel(JNIEnv *, jclass, jlong h) {
     reinterpret_cast<Engine *>(h)->stopped = true;
+}
+extern "C" JNIEXPORT void JNICALL Java_dev_rokid_quran_Reciter_resetCancellation(JNIEnv *, jclass, jlong h) {
+    reinterpret_cast<Engine *>(h)->stopped = false;
 }
 extern "C" JNIEXPORT void JNICALL Java_dev_rokid_quran_Reciter_free(JNIEnv *, jclass, jlong h) {
     auto *e = reinterpret_cast<Engine *>(h);
