@@ -83,6 +83,11 @@ public final class ReaderActivity extends Activity {
     R.string.move_up, R.string.center_display, R.string.move_down
   };
   private static final int[] SECONDS = {12, 8, 5, 3};
+  private static final float SILENT_READING_ANCHOR = .08f;
+  private static final float PAGE_GAP_SPEEDUP = 6f;
+  private static final int TRANSLATION_GAP = 28;
+  private static final int TRANSLATION_BOTTOM = 630;
+  private static final int MIN_TRANSLATION_LINE_HEIGHT = 28;
   private static final int[] SPEED = {
     R.string.very_slow, R.string.slow, R.string.medium, R.string.fast
   };
@@ -886,7 +891,7 @@ public final class ReaderActivity extends Activity {
     if (mode == Mode.LISTEN) return lock < 0 ? null : book.words.get(lock);
     if (mode != Mode.SILENT && mode != Mode.PAUSED) return null;
     int visiblePage = page;
-    float y = offset + .08f;
+    float y = offset + SILENT_READING_ANCHOR;
     if (page < 604 && y >= book.scrollLimit(page)) {
       visiblePage++;
       y = book.top[visiblePage] + y - book.scrollLimit(page);
@@ -965,8 +970,8 @@ public final class ReaderActivity extends Activity {
     if (mode != Mode.SILENT || !foreground) return;
     float dt = Math.min(now - lastFrame, 250) / 1000f;
     lastFrame = now;
-    offset += dt / (15 * SECONDS[speed]);
     float limit = book.scrollLimit(page);
+    offset = advanceAcrossPageGap(dt / (15 * SECONDS[speed]), limit);
     if (offset >= limit) {
       if (page < 604) {
         // The top of the next page has reached the top of the reading window.
@@ -980,6 +985,29 @@ public final class ReaderActivity extends Activity {
       refresh();
     }
     if (mode == Mode.SILENT) hud.postInvalidateDelayed(40);
+  }
+
+  private float advanceAcrossPageGap(float distance, float pageLimit) {
+    float next = offset + distance;
+    if (page == 604 || next < book.bottom[page] || bitmap == null) return next;
+    int incomingWord = book.pageFirst[page + 1];
+    if (book.words.get(incomingWord - 1).surah() != book.words.get(incomingWord).surah())
+      return next;
+    Bitmap incoming = pageImage(page + 1);
+    if (incoming == null) return next;
+
+    // Keep the normal pace until the last line clears the reading position. Resume it
+    // when the top of the next line reaches that same position in the scrolling window.
+    int incomingLine = book.lineAt(incomingWord);
+    float gapStart = book.lines.get(incomingLine - 1).bottomPx() / (float) bitmap.getHeight()
+        - SILENT_READING_ANCHOR;
+    float gapEnd = pageLimit + book.lines.get(incomingLine).topPx() / (float) incoming.getHeight()
+        - book.top[page + 1] - SILENT_READING_ANCHOR;
+    float start = Math.max(offset, gapStart);
+    if (next <= start || start >= gapEnd) return next;
+    float remaining = next - start;
+    float fasterDistance = Math.min(gapEnd - start, remaining * PAGE_GAP_SPEEDUP);
+    return start + fasterDistance + (remaining - fasterDistance / PAGE_GAP_SPEEDUP);
   }
 
   private final class Hud extends View {
@@ -1172,8 +1200,6 @@ public final class ReaderActivity extends Activity {
         c.restore();
         return;
       }
-      if (showTranslation && (mode == Mode.SILENT || mode == Mode.PAUSED || mode == Mode.LISTEN))
-        c.translate(0, -85);
       drawPageHeader(c, displayedSurah(), 18, 191, 21);
       if (followedLine >= 0) {
         drawFollowingLines(c);
@@ -1197,6 +1223,11 @@ public final class ReaderActivity extends Activity {
               Math.min(1, Math.min((Mushaf.WINDOW - seam) / .08f, (seam + Mushaf.PAGE_GAP) / .06f));
           extraHeight =
               Math.max(0, reveal) * Math.max(0, Math.min(.13f, heading - .05f)) * scaledHeight;
+          // At low display positions, a decorated page preview can grow into the translation area.
+          // Use the same preview bounds with translation on or off so toggling it never moves text.
+          float available = TRANSLATION_BOTTOM - height * 17 - 458
+              - TRANSLATION_GAP - MIN_TRANSLATION_LINE_HEIGHT;
+          extraHeight = Math.min(extraHeight, Math.max(0, available));
         }
         c.save();
         c.clipRect(12, 220, 458, 220 + destHeight + extraHeight);
@@ -1230,7 +1261,7 @@ public final class ReaderActivity extends Activity {
     }
 
     private void drawReaderFooter(Canvas c, float baseline) {
-      drawTranslation(c, baseline + 12);
+      drawTranslation(c, baseline + TRANSLATION_GAP);
       if (!microphoneReady) {
         label(c, footer(), 18, baseline, 19, quiet, Paint.Align.LEFT);
         return;
@@ -1268,7 +1299,8 @@ public final class ReaderActivity extends Activity {
       int lineHeight = translationLayout.getLineBottom(0);
       if (lineHeight == 0) return;
       int lines = translationLayout.getLineCount();
-      int rows = Math.max(1, Math.min(5, (int) ((725 - height * 17 - top) / lineHeight)));
+      int rows = Math.min(5, (int) ((TRANSLATION_BOTTOM - height * 17 - top) / lineHeight));
+      if (rows < 1) return;
       int pages = (lines + rows - 1) / rows;
       long elapsed = SystemClock.uptimeMillis() - translationSince;
       int first = (int) (elapsed / 6500 % pages) * rows;

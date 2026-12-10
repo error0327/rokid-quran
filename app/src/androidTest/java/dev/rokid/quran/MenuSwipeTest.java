@@ -193,14 +193,120 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
     });
   }
 
+  public void testTranslationAddsOneBlankRowBelowUnchangedReader() throws Throwable {
+    var mode = readerField("mode");
+    var height = readerField("height");
+    var translation = readerField("showTranslation");
+    runTestOnUiThread(() -> {
+      try {
+        mode.set(reader, ReaderActivity.Mode.PAUSED);
+        height.setInt(reader, 0);
+        translation.setBoolean(reader, false);
+        var without = captureHud();
+        translation.setBoolean(reader, true);
+        var with = captureHud();
+        try {
+          float scale = Math.min(with.getWidth() / 480f, with.getHeight() / 640f);
+          int top = Math.round((with.getHeight() - 640 * scale) / 2);
+          for (int y = top; y < top + 467 * scale; y++) {
+            for (int x = 0; x < with.getWidth(); x++) {
+              if (without.getPixel(x, y) != with.getPixel(x, y))
+                fail("Translation moved the Arabic reader or controls at row " + y);
+            }
+          }
+          assertFalse("Leave one blank row below the status", litRows(with, top, scale, 463, 484));
+          assertTrue("Translation should start below that row", litRows(with, top, scale, 486, 522));
+        } finally {
+          without.recycle();
+          with.recycle();
+        }
+      } catch (IllegalAccessException e) {
+        throw new AssertionError(e);
+      }
+    });
+  }
+
+  public void testSilentScrollAcceleratesOnlyBetweenLinesOfOneSurah() throws Throwable {
+    var book = new Mushaf(reader.getAssets());
+    var mode = readerField("mode");
+    var speed = readerField("speed");
+    var page = readerField("page");
+    var offset = readerField("offset");
+    var lastFrame = readerField("lastFrame");
+    var foreground = readerField("foreground");
+    var refresh = readerMethod("refresh");
+    var tick = readerMethod("tick", long.class);
+    runTestOnUiThread(() -> {
+      try {
+        foreground.setBoolean(reader, true);
+        speed.setInt(reader, 1);
+        mode.set(reader, ReaderActivity.Mode.SILENT);
+        page.setInt(reader, 3);
+        refresh.invoke(reader);
+        int nextLine = book.lineAt(book.pageFirst[4]);
+        int imageHeight = 893;
+        float gapStart = book.lines.get(nextLine - 1).bottomPx() / (float) imageHeight - .08f;
+        float gapEnd = book.scrollLimit(3) + book.lines.get(nextLine).topPx() / (float) imageHeight
+            - book.top[4] - .08f;
+        float step = .25f / (15 * 8);
+        for (float start : new float[] {gapStart - .01f, gapStart + .001f, gapEnd + .001f}) {
+          offset.setFloat(reader, start);
+          lastFrame.setLong(reader, 0);
+          tick.invoke(reader, 250L);
+          float advanced = offset.getFloat(reader) - start;
+          if (start > gapStart && start < gapEnd)
+            assertTrue("The gap should pass faster", advanced > step * 3);
+          else assertEquals("Reading pace", step, advanced, .0001f);
+        }
+        offset.setFloat(reader, gapEnd - .001f);
+        lastFrame.setLong(reader, 0);
+        tick.invoke(reader, 250L);
+        assertTrue(offset.getFloat(reader) > gapEnd);
+        assertTrue("Resume normal speed inside the incoming line", offset.getFloat(reader) < gapEnd + step);
+
+        page.setInt(reader, 1);
+        refresh.invoke(reader);
+        float opening = book.scrollLimit(1) - .08f;
+        offset.setFloat(reader, opening);
+        lastFrame.setLong(reader, 0);
+        tick.invoke(reader, 250L);
+        assertEquals("A new surah keeps its usual pace", step, offset.getFloat(reader) - opening, .0001f);
+        mode.set(reader, ReaderActivity.Mode.PAUSED);
+      } catch (ReflectiveOperationException e) {
+        throw new AssertionError(e);
+      }
+    });
+  }
+
+  private java.lang.reflect.Field readerField(String name) throws ReflectiveOperationException {
+    var field = ReaderActivity.class.getDeclaredField(name);
+    field.setAccessible(true);
+    return field;
+  }
+
+  private java.lang.reflect.Method readerMethod(String name, Class<?>... parameters)
+      throws ReflectiveOperationException {
+    var method = ReaderActivity.class.getDeclaredMethod(name, parameters);
+    method.setAccessible(true);
+    return method;
+  }
+
+  private boolean litRows(android.graphics.Bitmap bitmap, int top, float scale, int start, int end) {
+    for (int y = top + (int) (start * scale); y < top + (int) (end * scale); y++)
+      for (int x = 0; x < bitmap.getWidth(); x++)
+        if (android.graphics.Color.green(bitmap.getPixel(x, y)) > 35) return true;
+    return false;
+  }
+
   private void drawHud() {
+    captureHud().recycle();
+  }
+
+  private android.graphics.Bitmap captureHud() {
     var frame = android.graphics.Bitmap.createBitmap(hud.getWidth(), hud.getHeight(),
         android.graphics.Bitmap.Config.ARGB_8888);
-    try {
-      hud.draw(new android.graphics.Canvas(frame));
-    } finally {
-      frame.recycle();
-    }
+    hud.draw(new android.graphics.Canvas(frame));
+    return frame;
   }
 
   private void tabs(int offset) {
