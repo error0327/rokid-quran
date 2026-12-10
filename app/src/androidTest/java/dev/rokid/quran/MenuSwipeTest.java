@@ -70,10 +70,14 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
           assertEquals(first % 114 + 1, surah());
           reader.onBackPressed();
           swipe(t + 1400, 40, false);
+          assertEquals("Menu, English translation, Off", label());
+          swipe(t + 1450, 40, false);
+          assertEquals("Menu, Bookmarks", label());
+          swipe(t + 1500, 40, false);
           assertEquals("Menu, Full printed page", label());
-          swipe(t + 1460, 40, false);
+          swipe(t + 1550, 40, false);
           assertEquals("Menu, Settings", label());
-          key(t + 1510, KeyEvent.KEYCODE_ENTER, 0);
+          key(t + 1590, KeyEvent.KEYCODE_ENTER, 0);
           assertTrue(label(), label().startsWith("Display,"));
           hud.performClick();
           assertTrue(label(), label().startsWith("Move up,"));
@@ -93,6 +97,222 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
           touch(t + 3020, t + 3040, MotionEvent.ACTION_UP, 230);
           assertTrue("Double-tapping the main menu must exit the reader", reader.isFinishing());
         });
+  }
+
+  public void testBookmarkSaveRenameUpdateOpenAndDelete() throws Throwable {
+    runTestOnUiThread(() -> {
+      reader.onBackPressed();
+      tabs(5);
+      assertEquals("Menu, Bookmarks", label());
+      hud.performClick();
+      assertEquals("Bookmark 1 · Empty", label());
+      tabs(4);
+      assertEquals("Bookmark 5 · Empty", label());
+      hud.performClick();
+      assertTrue(label(), label().startsWith("Bookmark 5 · Page "));
+      hud.performClick();
+      tabs(2);
+      assertEquals("Rename bookmark", label());
+      hud.performClick();
+      hud.performClick();
+      hud.performClick();
+      tabs(6);
+      hud.performClick();
+      reader.onBackPressed();
+      assertTrue(label(), label().startsWith("a · Page "));
+      reader.onBackPressed();
+      tabs(-1);
+      assertEquals("Menu, Full printed page", label());
+      hud.performClick();
+      key(SystemClock.uptimeMillis(), KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+      reader.onBackPressed();
+      tabs(5);
+      hud.performClick();
+      tabs(4);
+      hud.performClick();
+      tabs(1);
+      assertEquals("Update to current place", label());
+      hud.performClick();
+      String updated = label();
+      assertTrue(updated, updated.startsWith("a · Page "));
+      hud.performClick();
+      hud.performClick();
+      assertTrue(label(), label().contains("page " + updated.substring(updated.lastIndexOf(' ') + 1)));
+      reader.onBackPressed();
+      tabs(5);
+      hud.performClick();
+      tabs(4);
+      hud.performClick();
+      tabs(3);
+      hud.performClick();
+      assertEquals("Cancel", label());
+      tabs(1);
+      hud.performClick();
+      assertEquals("Bookmark 5 · Empty", label());
+    });
+  }
+
+  public void testOfflineTranslationInSilentAndRecitationModes() throws Throwable {
+    var drawnAyah = hud.getClass().getDeclaredField("translationAyah");
+    drawnAyah.setAccessible(true);
+    var translation = hud.getClass().getDeclaredField("translationLayout");
+    translation.setAccessible(true);
+    var mode = ReaderActivity.class.getDeclaredField("mode");
+    mode.setAccessible(true);
+    Mushaf book = new Mushaf(reader.getAssets());
+    runTestOnUiThread(() -> {
+      reader.onBackPressed();
+      tabs(6);
+      assertEquals("Menu, English translation, Off", label());
+      hud.performClick();
+      assertEquals("Menu, English translation, On", label());
+      tabs(-4);
+      hud.performClick();
+      assertTrue(label(), label().contains("Auto-scroll"));
+      hud.performClick();
+      assertTrue(label(), label().contains("Paused"));
+      drawHud();
+      try {
+        assertTrue(drawnAyah.getInt(hud) > 0);
+        mode.set(reader, ReaderActivity.Mode.LISTEN);
+        reader.followAt(book.firstWord[112]);
+        drawHud();
+        assertEquals(112001, drawnAyah.getInt(hud));
+        assertTrue(((android.text.StaticLayout) translation.get(hud)).getText().toString()
+            .startsWith("112:1  Say: He is Allah"));
+        reader.followAt(book.firstWord[114]);
+        drawHud();
+        assertEquals(114001, drawnAyah.getInt(hud));
+      } catch (IllegalAccessException e) {
+        throw new AssertionError(e);
+      }
+      reader.onBackPressed();
+      tabs(6);
+      hud.performClick();
+      assertEquals("Menu, English translation, Off", label());
+    });
+  }
+
+  public void testTranslationAddsOneBlankRowBelowUnchangedReader() throws Throwable {
+    var mode = readerField("mode");
+    var height = readerField("height");
+    var translation = readerField("showTranslation");
+    runTestOnUiThread(() -> {
+      try {
+        mode.set(reader, ReaderActivity.Mode.PAUSED);
+        height.setInt(reader, 0);
+        translation.setBoolean(reader, false);
+        var without = captureHud();
+        translation.setBoolean(reader, true);
+        var with = captureHud();
+        try {
+          float scale = Math.min(with.getWidth() / 480f, with.getHeight() / 640f);
+          int top = Math.round((with.getHeight() - 640 * scale) / 2);
+          for (int y = top; y < top + 467 * scale; y++) {
+            for (int x = 0; x < with.getWidth(); x++) {
+              if (without.getPixel(x, y) != with.getPixel(x, y))
+                fail("Translation moved the Arabic reader or controls at row " + y);
+            }
+          }
+          assertFalse("Leave one blank row below the status", litRows(with, top, scale, 463, 484));
+          assertTrue("Translation should start below that row", litRows(with, top, scale, 486, 522));
+        } finally {
+          without.recycle();
+          with.recycle();
+        }
+      } catch (IllegalAccessException e) {
+        throw new AssertionError(e);
+      }
+    });
+  }
+
+  public void testSilentScrollAcceleratesOnlyBetweenLinesOfOneSurah() throws Throwable {
+    var book = new Mushaf(reader.getAssets());
+    var mode = readerField("mode");
+    var speed = readerField("speed");
+    var page = readerField("page");
+    var offset = readerField("offset");
+    var lastFrame = readerField("lastFrame");
+    var foreground = readerField("foreground");
+    var refresh = readerMethod("refresh");
+    var tick = readerMethod("tick", long.class);
+    runTestOnUiThread(() -> {
+      try {
+        foreground.setBoolean(reader, true);
+        speed.setInt(reader, 1);
+        mode.set(reader, ReaderActivity.Mode.SILENT);
+        page.setInt(reader, 3);
+        refresh.invoke(reader);
+        int nextLine = book.lineAt(book.pageFirst[4]);
+        int imageHeight = 893;
+        float gapStart = book.lines.get(nextLine - 1).bottomPx() / (float) imageHeight - .08f;
+        float gapEnd = book.scrollLimit(3) + book.lines.get(nextLine).topPx() / (float) imageHeight
+            - book.top[4] - .08f;
+        float step = .25f / (15 * 8);
+        for (float start : new float[] {gapStart - .01f, gapStart + .001f, gapEnd + .001f}) {
+          offset.setFloat(reader, start);
+          lastFrame.setLong(reader, 0);
+          tick.invoke(reader, 250L);
+          float advanced = offset.getFloat(reader) - start;
+          if (start > gapStart && start < gapEnd)
+            assertTrue("The gap should pass faster", advanced > step * 3);
+          else assertEquals("Reading pace", step, advanced, .0001f);
+        }
+        offset.setFloat(reader, gapEnd - .001f);
+        lastFrame.setLong(reader, 0);
+        tick.invoke(reader, 250L);
+        assertTrue(offset.getFloat(reader) > gapEnd);
+        assertTrue("Resume normal speed inside the incoming line", offset.getFloat(reader) < gapEnd + step);
+
+        page.setInt(reader, 1);
+        refresh.invoke(reader);
+        float opening = book.scrollLimit(1) - .08f;
+        offset.setFloat(reader, opening);
+        lastFrame.setLong(reader, 0);
+        tick.invoke(reader, 250L);
+        assertEquals("A new surah keeps its usual pace", step, offset.getFloat(reader) - opening, .0001f);
+        mode.set(reader, ReaderActivity.Mode.PAUSED);
+      } catch (ReflectiveOperationException e) {
+        throw new AssertionError(e);
+      }
+    });
+  }
+
+  private java.lang.reflect.Field readerField(String name) throws ReflectiveOperationException {
+    var field = ReaderActivity.class.getDeclaredField(name);
+    field.setAccessible(true);
+    return field;
+  }
+
+  private java.lang.reflect.Method readerMethod(String name, Class<?>... parameters)
+      throws ReflectiveOperationException {
+    var method = ReaderActivity.class.getDeclaredMethod(name, parameters);
+    method.setAccessible(true);
+    return method;
+  }
+
+  private boolean litRows(android.graphics.Bitmap bitmap, int top, float scale, int start, int end) {
+    for (int y = top + (int) (start * scale); y < top + (int) (end * scale); y++)
+      for (int x = 0; x < bitmap.getWidth(); x++)
+        if (android.graphics.Color.green(bitmap.getPixel(x, y)) > 35) return true;
+    return false;
+  }
+
+  private void drawHud() {
+    captureHud().recycle();
+  }
+
+  private android.graphics.Bitmap captureHud() {
+    var frame = android.graphics.Bitmap.createBitmap(hud.getWidth(), hud.getHeight(),
+        android.graphics.Bitmap.Config.ARGB_8888);
+    hud.draw(new android.graphics.Canvas(frame));
+    return frame;
+  }
+
+  private void tabs(int offset) {
+    int code = offset < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_TAB;
+    for (int i = 0; i < Math.abs(offset); i++)
+      key(SystemClock.uptimeMillis() + i * 250, code, 0);
   }
 
   public void testOpenQuranSwipesDuringAndAfterMicrophone() throws Throwable {

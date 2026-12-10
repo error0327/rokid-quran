@@ -2,9 +2,9 @@
 
 ## Build
 
-Clone the release with `git clone --branch v0.1.34 --recurse-submodules https://github.com/error0327/rokid-quran.git`, or run `git submodule update --init --recursive` in an existing clone. Use JDK 17, Android SDK 35, NDK 28.2.13676358 and CMake 3.22.1. Run `python tools/prepare_acoustic_trial.py` with Python 3.11 or later to fetch and verify the model assets and ONNX Runtime. Run `gradlew.bat :app:assembleDebug` on Windows. The installable output is `app/build/outputs/apk/debug/Quran.apk` with 32-bit ARM, 64-bit ARM, and x86-64 libraries.
+Clone the release with `git clone --branch v0.1.35 --recurse-submodules https://github.com/error0327/rokid-quran.git`, or run `git submodule update --init --recursive` in an existing clone. Use JDK 17, Android SDK 35, NDK 28.2.13676358 and CMake 3.22.1. Run `python tools/prepare_acoustic_trial.py` with Python 3.11 or later to fetch and verify the model assets and ONNX Runtime. Run `gradlew.bat :app:assembleDebug` on Windows. The installable output is `app/build/outputs/apk/debug/Quran.apk` with 32-bit ARM, 64-bit ARM, and x86-64 libraries.
 
-The 0.1.34 APK is 274.4 MB, below the Hi Rokid transfer limit of 300 MB. Android extracts the native libraries for the device’s CPU during installation. Both recitation models are included for offline use.
+The 0.1.35 APK is 274.7 MB, below the Hi Rokid transfer limit of 300 MB. Android extracts the native libraries for the device’s CPU during installation. Both recitation models and the English translation are included for offline use.
 
 ## Sources
 
@@ -15,6 +15,8 @@ The 0.1.34 APK is 274.4 MB, below the Hi Rokid transfer limit of 300 MB. Android
 - To regenerate the visual assets and index, install Pillow and resvg-py and run `python tools/prepare_pages.py ART_CHECKOUT LAYOUT_CHECKOUT IMLAEI_JSON` with the two pinned source checkouts above and the [Quran.com Imlaei verse export](https://api.quran.com/api/v4/quran/verses/imlaei?fields=text_imlaei_simple). The script verifies the export checksum before using it for speech-search spelling. The program checks uniqueness, ordering and coverage of all 6,236 ayahs. Packaged notices live under `app/src/main/assets/notices`.
 
 The bundled streaming acoustic model is Tilawi Quran ASR by Yousif Gamal. Its model, mel filterbank, configuration, and vocabulary are distributed under CC BY-NC 4.0. [Model attribution and license](../app/src/main/assets/notices/acoustic-trial.txt)
+
+The app bundles Pickthall’s English translation from the verse-numbered Quran API transcription. The translation indexes the same 6,236 ayahs as the reader. [Source and attribution](../app/src/main/assets/notices/english-pickthall.txt)
 
 ## Emulator checks
 

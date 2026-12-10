@@ -1,9 +1,9 @@
 # Quran for Rokid Glasses
 <img width="1080" height="720" alt="image" src="https://github.com/user-attachments/assets/34887632-88c9-4898-8dbf-aa7f2c69c714" />
 
-Read the 604-page Madinah Hafs mushaf on display-equipped Rokid Glasses. Swipe through the printed Arabic pages, let them scroll at your pace, or recite aloud and let the reader find your place. All 114 surahs and both speech models are on the glasses. Reading and recitation work offline.
+Read the 604-page Madinah Hafs mushaf on display-equipped Rokid Glasses. Swipe through the printed Arabic pages, let them scroll at your pace, or recite aloud and let the reader find your place. Save up to five bookmarks and optionally follow along with the English Pickthall translation. All 114 surahs, the translation, and both speech models work offline on the glasses.
 
-**[Download Quran.apk · 274.4 MB](https://github.com/error0327/rokid-quran/releases/download/v0.1.34/Quran.apk)** · [Release notes for 0.1.34](https://github.com/error0327/rokid-quran/releases/tag/v0.1.34)
+**[Download Quran.apk · 274.7 MB](https://github.com/error0327/rokid-quran/releases/download/v0.1.35/Quran.apk)** · [Release notes for 0.1.35](https://github.com/error0327/rokid-quran/releases/tag/v0.1.35)
 
 | Following a recitation | English controls | Arabic controls |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ Read the 604-page Madinah Hafs mushaf on display-equipped Rokid Glasses. Swipe t
 
 <img src="design/screenshots/hi-rokid-toolbox.png" width="350" alt="The Glasses app management card inside Hi Rokid Toolbox">
 
-To update an earlier installation, select the newer APK through the same menu. An in-place update keeps your reading position and settings. [Rokid Toolbox help](https://global.rokid.com/pages/faq)
+To update an earlier installation, select the newer APK through the same menu. An in-place update keeps your reading position, bookmarks, and settings. [Rokid Toolbox help](https://global.rokid.com/pages/faq)
 
 ## Uninstall with Hi Rokid
 
@@ -37,7 +37,9 @@ If your version only offers installation here, open **Remote Control** in Toolbo
 | Read or find a surah | Choose **Open Quran** to resume, or **Surahs** to browse the Arabic and English index. Each swipe glides forward or backward by one printed line, even across a page break. **Full printed page** shows the whole page. |
 | Follow your voice | Tap in the reader and recite a few words. The matched verse line appears in the second row. Surah headings and any printed Basmala appear before the opening verse. If you swipe while listening, the app searches the selected verse line and the next two verse lines. Tap again to stop the microphone and keep your place. |
 | Follow a reciter across the room | Choose **Settings → Audio source → Open hall reading**, then tap in the reader to listen. The waveform shows the sound reaching the microphone while the app looks for a match. |
-| Read at a steady pace | Choose **Silent auto-scroll**. Swipe forward to speed up or backward to slow down. Tap to pause or resume. |
+| Read at a steady pace | Choose **Silent auto-scroll**. Swipe forward to speed up or backward to slow down. Tap to pause or resume. Within a surah, the scroll moves faster through the gap between pages, then returns to your chosen pace for the next line. |
+| Save a bookmark | From your reading position, double-tap to open the main menu and choose **Bookmarks**. Tap an empty slot to save. A filled slot offers **Open bookmark**, **Update to current place**, **Rename bookmark**, and **Delete bookmark**. For renaming, swipe through the letter groups, tap to choose a group or letter, then choose **Done**. |
+| Show English translation | Toggle **English translation** in the main menu. The offline Pickthall translation appears one blank row below the reader controls during silent auto-scroll and after a recitation match. Longer translations advance through their text while the ayah stays selected. |
 | Navigate or leave | In a menu, swipe one item at a time and tap to select. Double-tap in the reader to return to the menu. Double-tap in the main menu to exit. |
 
 A fresh installation uses **Personal reading**, **High** microphone sensitivity, and the **highest display position**. In **Settings → Display**, choose **Move down** to lower the text or **Center display** to reset it to the middle. Choose **Settings → App language** for English or العربية.
@@ -48,6 +50,6 @@ After Al-Fatiha, the reader can locate the next passage anywhere in the Quran an
 
 ## Source and credits
 
-This release uses the King Fahd Complex’s Madinah Hafs page artwork via Quran.ws, the Tarteel Arabic Quran Whisper model, and Yousif Gamal’s Tilawi streaming acoustic model. Tilawi is distributed under CC BY-NC 4.0. The release APK is the signed debug build tested on the emulator.
+This release uses the King Fahd Complex’s Madinah Hafs page artwork via Quran.ws, the Tarteel Arabic Quran Whisper model, and Yousif Gamal’s Tilawi streaming acoustic model. Tilawi is distributed under CC BY-NC 4.0. The English translation is by Muhammad Marmaduke Pickthall. The release APK is the signed debug build tested on Rokid Glasses.
 
-[Source for version 0.1.34](https://github.com/error0327/rokid-quran/tree/v0.1.34) · [Build instructions, component credits, and tests](https://github.com/error0327/rokid-quran/blob/v0.1.34/docs/development.md) · [Bundled notices](https://github.com/error0327/rokid-quran/tree/v0.1.34/app/src/main/assets/notices)
+[Source for version 0.1.35](https://github.com/error0327/rokid-quran/tree/v0.1.35) · [Build instructions, component credits, and tests](https://github.com/error0327/rokid-quran/blob/v0.1.35/docs/development.md) · [Bundled notices](https://github.com/error0327/rokid-quran/tree/v0.1.35/app/src/main/assets/notices)

@@ -62,4 +62,24 @@
     <string name="standard_pickup">"التقاط عادي"</string>
     <string name="room_pickup">"التقاط القاعة"</string>
     <string name="pickup_status">"%1$s · %2$s"</string>
+    <string name="bookmarks">العلامات المرجعية</string>
+    <string name="bookmark_number">العلامة %1$d</string>
+    <string name="bookmark_empty">فارغة</string>
+    <string name="save_bookmark_here">انقر لحفظ موضعك الحالي</string>
+    <string name="open_bookmark">فتح العلامة</string>
+    <string name="update_bookmark">تحديث إلى الموضع الحالي</string>
+    <string name="rename_bookmark">إعادة تسمية العلامة</string>
+    <string name="delete_bookmark">حذف العلامة</string>
+    <string name="keyboard_tools">أدوات</string>
+    <string name="keyboard_space">مسافة</string>
+    <string name="keyboard_delete">مسح</string>
+    <string name="keyboard_shift">تكبير</string>
+    <string name="keyboard_symbols">123 / ABC</string>
+    <string name="keyboard_left">←</string>
+    <string name="keyboard_right">→</string>
+    <string name="keyboard_done">تم</string>
+    <string name="keyboard_cancel">إلغاء</string>
+    <string name="english_translation">الترجمة الإنجليزية</string>
+    <string name="translation_on">مفعّلة</string>
+    <string name="translation_off">متوقفة</string>
 </resources>

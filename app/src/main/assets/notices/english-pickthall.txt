@@ -1,0 +1,7 @@
+The Meaning of the Glorious Koran (1930)
+English translation by Muhammad Marmaduke Pickthall (1875–1936).
+Public-domain translation.
+
+Verse-numbered transcription from Quran API by Fawaz Ahmed, pinned to commit
+93e6f64925ae76273520d636fcaaf061129f2316. Text copied verbatim into TSV.
+https://raw.githubusercontent.com/fawazahmed0/quran-api/93e6f64925ae76273520d636fcaaf061129f2316/editions/eng-mohammedmarmadu.json

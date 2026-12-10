@@ -14,10 +14,17 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.*;
 import android.os.*;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
 import android.view.*;
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.text.NumberFormat;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 public final class ReaderActivity extends Activity {
   enum Screen {
@@ -26,7 +33,11 @@ public final class ReaderActivity extends Activity {
     SURAHS,
     SETTINGS,
     DISPLAY,
-    CHOICE
+    CHOICE,
+    BOOKMARKS,
+    BOOKMARK_ACTIONS,
+    BOOKMARK_DELETE,
+    BOOKMARK_RENAME
   }
 
   enum Mode {
@@ -50,8 +61,17 @@ public final class ReaderActivity extends Activity {
     R.string.surahs,
     R.string.silent_scroll,
     R.string.settings,
-    R.string.full_page
+    R.string.full_page,
+    R.string.bookmarks,
+    R.string.english_translation
   };
+  private static final int BOOKMARK_COUNT = 5;
+  private static final int[] BOOKMARK_ACTIONS = {
+    R.string.open_bookmark, R.string.update_bookmark, R.string.rename_bookmark,
+    R.string.delete_bookmark
+  };
+  private static final int[] DELETE_ACTIONS = {R.string.keyboard_cancel, R.string.delete_bookmark};
+  private record Bookmark(int page, float offset, int line, int surah, String name) {}
   private static final int[] SETTINGS = {
     R.string.display,
     R.string.reading_speed,
@@ -63,6 +83,11 @@ public final class ReaderActivity extends Activity {
     R.string.move_up, R.string.center_display, R.string.move_down
   };
   private static final int[] SECONDS = {12, 8, 5, 3};
+  private static final float SILENT_READING_ANCHOR = .08f;
+  private static final float PAGE_GAP_SPEEDUP = 6f;
+  private static final int TRANSLATION_GAP = 28;
+  private static final int TRANSLATION_BOTTOM = 630;
+  private static final int MIN_TRANSLATION_LINE_HEIGHT = 28;
   private static final int[] SPEED = {
     R.string.very_slow, R.string.slow, R.string.medium, R.string.fast
   };
@@ -91,6 +116,10 @@ public final class ReaderActivity extends Activity {
         }
       };
   private boolean arabic;
+  private boolean showTranslation;
+  private Map<Integer, String> englishAyahs = Collections.emptyMap();
+  private int bookmarkSlot, bookmarkAction;
+  private BookmarkKeyboard bookmarkKeyboard;
   private int choice;
   private boolean openHall;
   private MicSensitivity sensitivity;
@@ -148,6 +177,7 @@ public final class ReaderActivity extends Activity {
           .apply();
     }
     openHall = prefs.getBoolean("openHall", false);
+    showTranslation = prefs.getBoolean("englishTranslation", false);
     sensitivity =
         MicSensitivity.fromLevel(prefs.getInt("micSensitivity", MicSensitivity.NORMAL.ordinal()));
     setLanguage("ar".equals(prefs.getString("language", "en")));
@@ -167,11 +197,13 @@ public final class ReaderActivity extends Activity {
               try {
                 Mushaf loaded = new Mushaf(getAssets());
                 ReadingRows loadedRows = new ReadingRows(loaded, getAssets());
+                Map<Integer, String> loadedEnglish = loadEnglishAyahs();
                 runOnUiThread(
                     () -> {
                       if (isDestroyed()) return;
                       book = loaded;
                       readingRows = loadedRows;
+                      englishAyahs = loadedEnglish;
                       offset = Math.max(book.top[page], Math.min(offset, book.scrollLimit(page)));
                       int savedLine = prefs.getInt("line", -1);
                       if (savedLine >= 0
@@ -370,7 +402,7 @@ public final class ReaderActivity extends Activity {
 
   private void alignReadingLines() {
     if (followedLine >= 0) return;
-    // Older bookmarks and Silent store a page offset. Start at the first visible printed line.
+    // Saved positions without a line use the first visible printed line.
     int line = book.lineAt(book.pageFirst[page]);
     while (line + 1 < book.lines.size()
         && book.lines.get(line + 1).page() == page
@@ -474,6 +506,51 @@ public final class ReaderActivity extends Activity {
     refresh();
   }
 
+  private String bookmarkKey(int slot) {
+    return "bookmark." + slot + ".";
+  }
+
+  private Bookmark bookmark(int slot) {
+    String key = bookmarkKey(slot);
+    int savedPage = prefs.getInt(key + "page", 0);
+    if (savedPage == 0) return null;
+    return new Bookmark(savedPage, prefs.getFloat(key + "offset", 0),
+        prefs.getInt(key + "line", -1), prefs.getInt(key + "surah", 0),
+        prefs.getString(key + "name", ""));
+  }
+
+  private void saveBookmark() {
+    String key = bookmarkKey(bookmarkSlot);
+    prefs.edit().putInt(key + "page", page).putFloat(key + "offset", offset)
+        .putInt(key + "line", followedLine).putInt(key + "surah", preferredSurah).apply();
+    screen = Screen.BOOKMARKS;
+  }
+
+  private void openBookmark(Bookmark saved) {
+    page = saved.page();
+    offset = saved.offset();
+    followedLine = -1;
+    preferredSurah = saved.surah();
+    if (saved.line() >= 0) setReadingLine(saved.line());
+    else alignReadingLines();
+    mode = Mode.MANUAL;
+    screen = Screen.READER;
+    recognizer.prepare(ui);
+    save();
+  }
+
+  private String bookmarkName(int slot, Bookmark saved) {
+    if (saved != null && !saved.name().isEmpty()) return saved.name();
+    return ui.getString(R.string.bookmark_number, slot + 1);
+  }
+
+  private String bookmarkRow(int slot) {
+    Bookmark saved = bookmark(slot);
+    String detail = saved == null ? ui.getString(R.string.bookmark_empty)
+        : ui.getString(R.string.page_number, saved.page());
+    return bookmarkName(slot, saved) + " · " + detail;
+  }
+
   private void tap() {
     if (book == null) return;
     hud.pendingTap = PendingTap.NONE;
@@ -517,6 +594,58 @@ public final class ReaderActivity extends Activity {
             mode = Mode.OVERVIEW;
             recognizer.prepare(ui);
           }
+          case 5 -> {
+            bookmarkSlot = 0;
+            screen = Screen.BOOKMARKS;
+          }
+          case 6 -> {
+            showTranslation = !showTranslation;
+            prefs.edit().putBoolean("englishTranslation", showTranslation).apply();
+          }
+        }
+      }
+      case BOOKMARKS -> {
+        if (bookmark(bookmarkSlot) == null) saveBookmark();
+        else {
+          bookmarkAction = 0;
+          screen = Screen.BOOKMARK_ACTIONS;
+        }
+      }
+      case BOOKMARK_ACTIONS -> {
+        Bookmark saved = bookmark(bookmarkSlot);
+        switch (bookmarkAction) {
+          case 0 -> openBookmark(saved);
+          case 1 -> saveBookmark();
+          case 2 -> {
+            bookmarkKeyboard = new BookmarkKeyboard(saved.name());
+            screen = Screen.BOOKMARK_RENAME;
+          }
+          case 3 -> {
+            bookmarkAction = 0;
+            screen = Screen.BOOKMARK_DELETE;
+          }
+        }
+      }
+      case BOOKMARK_DELETE -> {
+        if (bookmarkAction == 1) {
+          String key = bookmarkKey(bookmarkSlot);
+          prefs.edit().remove(key + "page").remove(key + "offset").remove(key + "line")
+              .remove(key + "surah").remove(key + "name").apply();
+          screen = Screen.BOOKMARKS;
+        } else {
+          bookmarkAction = 3;
+          screen = Screen.BOOKMARK_ACTIONS;
+        }
+      }
+      case BOOKMARK_RENAME -> {
+        switch (bookmarkKeyboard.select(ui)) {
+          case SAVE -> {
+            prefs.edit().putString(bookmarkKey(bookmarkSlot) + "name", bookmarkKeyboard.name())
+                .apply();
+            closeBookmarkKeyboard();
+          }
+          case CANCEL -> closeBookmarkKeyboard();
+          case EDITING -> { }
         }
       }
       case SURAHS -> {
@@ -576,6 +705,11 @@ public final class ReaderActivity extends Activity {
       case SETTINGS -> setting = Math.floorMod(setting + direction, SETTINGS.length);
       case DISPLAY -> displayChoice = Math.floorMod(displayChoice + direction, DISPLAY.length);
       case MENU -> menu = Math.floorMod(menu + direction, MENU.length);
+      case BOOKMARKS -> bookmarkSlot = Math.floorMod(bookmarkSlot + direction, BOOKMARK_COUNT);
+      case BOOKMARK_ACTIONS -> bookmarkAction =
+          Math.floorMod(bookmarkAction + direction, BOOKMARK_ACTIONS.length);
+      case BOOKMARK_DELETE -> bookmarkAction = Math.floorMod(bookmarkAction + direction, 2);
+      case BOOKMARK_RENAME -> bookmarkKeyboard.move(direction);
       case READER -> {
         if (mode == Mode.SILENT || mode == Mode.PAUSED) {
           speed = Math.max(0, Math.min(SPEED.length - 1, speed + direction));
@@ -613,11 +747,29 @@ public final class ReaderActivity extends Activity {
     hud.pendingTap = PendingTap.NONE;
     if (screen == Screen.MENU) {
       finishAndRemoveTask();
+    } else if (screen == Screen.BOOKMARK_RENAME) {
+      if (!bookmarkKeyboard.back()) closeBookmarkKeyboard();
+      refresh();
+    } else if (screen == Screen.BOOKMARK_DELETE) {
+      bookmarkAction = 3;
+      screen = Screen.BOOKMARK_ACTIONS;
+      refresh();
+    } else if (screen == Screen.BOOKMARK_ACTIONS) {
+      screen = Screen.BOOKMARKS;
+      refresh();
+    } else if (screen == Screen.BOOKMARKS) {
+      screen = Screen.MENU;
+      refresh();
     } else if (screen == Screen.DISPLAY || screen == Screen.CHOICE) {
       screen = Screen.SETTINGS;
       refresh();
     } else if (screen == Screen.READER && book == null) super.onBackPressed();
     else openMenu();
+  }
+
+  private void closeBookmarkKeyboard() {
+    bookmarkKeyboard = null;
+    screen = Screen.BOOKMARK_ACTIONS;
   }
 
   @Override
@@ -690,7 +842,12 @@ public final class ReaderActivity extends Activity {
             : switch (screen) {
               case READER ->
                   ui.getString(R.string.reader_label, surahName(displayedSurah()), page, footer());
-              case MENU -> ui.getString(R.string.menu_label, ui.getString(MENU[menu]));
+              case MENU -> ui.getString(R.string.menu_label, menuRow(menu));
+              case BOOKMARKS -> bookmarkRow(bookmarkSlot);
+              case BOOKMARK_ACTIONS -> ui.getString(BOOKMARK_ACTIONS[bookmarkAction]);
+              case BOOKMARK_DELETE -> ui.getString(DELETE_ACTIONS[bookmarkAction]);
+              case BOOKMARK_RENAME -> ui.getString(R.string.item_value,
+                  bookmarkKeyboard.preview(), bookmarkKeyboard.key(bookmarkKeyboard.selection, ui));
               case SURAHS -> ui.getString(R.string.surah_label, surah, surahName(surah));
               case SETTINGS ->
                   ui.getString(
@@ -706,6 +863,59 @@ public final class ReaderActivity extends Activity {
       label = ui.getString(R.string.reader_battery, label, batteryText);
     hud.setContentDescription(label);
     hud.invalidate();
+  }
+
+  private String menuRow(int index) {
+    if (MENU[index] != R.string.english_translation) return ui.getString(MENU[index]);
+    return ui.getString(R.string.item_value, ui.getString(R.string.english_translation),
+        ui.getString(showTranslation ? R.string.translation_on : R.string.translation_off));
+  }
+
+  private Map<Integer, String> loadEnglishAyahs() {
+    Map<Integer, String> verses = new HashMap<>(8192);
+    try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+        getAssets().open("english-pickthall.tsv"), StandardCharsets.UTF_8))) {
+      for (String line; (line = reader.readLine()) != null; ) {
+        String[] fields = line.split("\t", 3);
+        verses.put(Integer.parseInt(fields[0]) * 1000 + Integer.parseInt(fields[1]), fields[2]);
+      }
+    } catch (IOException | RuntimeException e) {
+      android.util.Log.e("Quran", "Could not load English translation", e);
+      return Collections.emptyMap();
+    }
+    return verses;
+  }
+
+  private Mushaf.Word translationWord() {
+    if (!showTranslation || screen != Screen.READER) return null;
+    if (mode == Mode.LISTEN) return lock < 0 ? null : book.words.get(lock);
+    if (mode != Mode.SILENT && mode != Mode.PAUSED) return null;
+    int visiblePage = page;
+    float y = offset + SILENT_READING_ANCHOR;
+    if (page < 604 && y >= book.scrollLimit(page)) {
+      visiblePage++;
+      y = book.top[visiblePage] + y - book.scrollLimit(page);
+    }
+    int line = book.lineAt(book.pageFirst[visiblePage]);
+    while (line + 1 < book.lines.size()) {
+      Mushaf.PrintedLine next = book.lines.get(line + 1);
+      if (next.page() != visiblePage || book.words.get(next.firstWord()).y() > y) break;
+      line++;
+    }
+    int first = book.lines.get(line).firstWord();
+    int end = line + 1 < book.lines.size() ? book.lines.get(line + 1).firstWord() : book.words.size();
+    Mushaf.Word start = book.words.get(first);
+    float nextY = end < book.words.size() && book.words.get(end).page() == visiblePage
+        ? book.words.get(end).y() : book.bottom[visiblePage] + Mushaf.WINDOW;
+    // Spread the reading position across the words when several ayahs share one printed line.
+    float progress = (y - start.y()) / Math.max(.001f, nextY - start.y());
+    int word = first + Math.max(0, Math.min(end - first - 1, (int) (progress * (end - first))));
+    return book.words.get(word);
+  }
+
+  private String translationText(Mushaf.Word word) {
+    String verse = englishAyahs.get(word.surah() * 1000 + word.ayah());
+    return verse == null ? "" : word.surah() + ":" + word.ayah() + "  " + verse;
   }
 
   private int choiceCount() {
@@ -760,8 +970,8 @@ public final class ReaderActivity extends Activity {
     if (mode != Mode.SILENT || !foreground) return;
     float dt = Math.min(now - lastFrame, 250) / 1000f;
     lastFrame = now;
-    offset += dt / (15 * SECONDS[speed]);
     float limit = book.scrollLimit(page);
+    offset = advanceAcrossPageGap(dt / (15 * SECONDS[speed]), limit);
     if (offset >= limit) {
       if (page < 604) {
         // The top of the next page has reached the top of the reading window.
@@ -777,8 +987,35 @@ public final class ReaderActivity extends Activity {
     if (mode == Mode.SILENT) hud.postInvalidateDelayed(40);
   }
 
+  private float advanceAcrossPageGap(float distance, float pageLimit) {
+    float next = offset + distance;
+    if (page == 604 || next < book.bottom[page] || bitmap == null) return next;
+    int incomingWord = book.pageFirst[page + 1];
+    if (book.words.get(incomingWord - 1).surah() != book.words.get(incomingWord).surah())
+      return next;
+    Bitmap incoming = pageImage(page + 1);
+    if (incoming == null) return next;
+
+    // Keep the normal pace until the last line clears the reading position. Resume it
+    // when the top of the next line reaches that same position in the scrolling window.
+    int incomingLine = book.lineAt(incomingWord);
+    float gapStart = book.lines.get(incomingLine - 1).bottomPx() / (float) bitmap.getHeight()
+        - SILENT_READING_ANCHOR;
+    float gapEnd = pageLimit + book.lines.get(incomingLine).topPx() / (float) incoming.getHeight()
+        - book.top[page + 1] - SILENT_READING_ANCHOR;
+    float start = Math.max(offset, gapStart);
+    if (next <= start || start >= gapEnd) return next;
+    float remaining = next - start;
+    float fasterDistance = Math.min(gapEnd - start, remaining * PAGE_GAP_SPEEDUP);
+    return start + fasterDistance + (remaining - fasterDistance / PAGE_GAP_SPEEDUP);
+  }
+
   private final class Hud extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final TextPaint translationPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private StaticLayout translationLayout;
+    private int translationAyah;
+    private long translationSince;
     private final Paint meter = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float[] waveform = new float[Reciter.WAVEFORM_BARS];
     private final int bright = Color.rgb(138, 255, 137), quiet = Color.rgb(103, 208, 113);
@@ -912,6 +1149,7 @@ public final class ReaderActivity extends Activity {
       c.translate(0, height * 17);
       if (book == null) label(c, status, 240, 320, 23, quiet, Paint.Align.CENTER);
       else if (screen == Screen.READER) drawPage(c);
+      else if (screen == Screen.BOOKMARK_RENAME) drawBookmarkKeyboard(c);
       else drawList(c);
       c.restore();
     }
@@ -985,6 +1223,11 @@ public final class ReaderActivity extends Activity {
               Math.min(1, Math.min((Mushaf.WINDOW - seam) / .08f, (seam + Mushaf.PAGE_GAP) / .06f));
           extraHeight =
               Math.max(0, reveal) * Math.max(0, Math.min(.13f, heading - .05f)) * scaledHeight;
+          // At low display positions, a decorated page preview can grow into the translation area.
+          // Use the same preview bounds with translation on or off so toggling it never moves text.
+          float available = TRANSLATION_BOTTOM - height * 17 - 458
+              - TRANSLATION_GAP - MIN_TRANSLATION_LINE_HEIGHT;
+          extraHeight = Math.min(extraHeight, Math.max(0, available));
         }
         c.save();
         c.clipRect(12, 220, 458, 220 + destHeight + extraHeight);
@@ -1018,6 +1261,7 @@ public final class ReaderActivity extends Activity {
     }
 
     private void drawReaderFooter(Canvas c, float baseline) {
+      drawTranslation(c, baseline + TRANSLATION_GAP);
       if (!microphoneReady) {
         label(c, footer(), 18, baseline, 19, quiet, Paint.Align.LEFT);
         return;
@@ -1036,12 +1280,44 @@ public final class ReaderActivity extends Activity {
       postInvalidateDelayed(80);
     }
 
+    private void drawTranslation(Canvas c, float top) {
+      Mushaf.Word word = translationWord();
+      if (word == null) {
+        translationAyah = 0;
+        return;
+      }
+      int key = word.surah() * 1000 + word.ayah();
+      if (key != translationAyah) {
+        translationAyah = key;
+        translationSince = SystemClock.uptimeMillis();
+        String text = translationText(word);
+        translationPaint.setColor(bright);
+        translationPaint.setTextSize(21);
+        translationLayout = StaticLayout.Builder.obtain(text, 0, text.length(), translationPaint, 444)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false).build();
+      }
+      int lineHeight = translationLayout.getLineBottom(0);
+      if (lineHeight == 0) return;
+      int lines = translationLayout.getLineCount();
+      int rows = Math.min(5, (int) ((TRANSLATION_BOTTOM - height * 17 - top) / lineHeight));
+      if (rows < 1) return;
+      int pages = (lines + rows - 1) / rows;
+      long elapsed = SystemClock.uptimeMillis() - translationSince;
+      int first = (int) (elapsed / 6500 % pages) * rows;
+      c.save();
+      c.clipRect(18, top, 462, top + rows * lineHeight);
+      c.translate(18, top - translationLayout.getLineTop(first));
+      translationLayout.draw(c);
+      c.restore();
+      if (pages > 1) postInvalidateDelayed(6500 - elapsed % 6500);
+    }
+
     private Bitmap captureReadingPanel() {
       Bitmap panel = Bitmap.createBitmap(446, ROW_COUNT * ROW_HEIGHT, Bitmap.Config.ARGB_8888);
       Canvas canvas = new Canvas(panel);
       canvas.drawColor(Color.BLACK);
       canvas.translate(-12, -220);
-      drawPage(canvas);
+      drawFollowingLines(canvas);
       return panel;
     }
 
@@ -1130,6 +1406,22 @@ public final class ReaderActivity extends Activity {
           current = choice;
           count = choiceCount();
         }
+        case BOOKMARKS -> {
+          title = R.string.bookmarks;
+          current = bookmarkSlot;
+          count = BOOKMARK_COUNT;
+        }
+        case BOOKMARK_ACTIONS -> {
+          title = R.string.bookmarks;
+          current = bookmarkAction;
+          count = BOOKMARK_ACTIONS.length;
+        }
+        case BOOKMARK_DELETE -> {
+          title = R.string.delete_bookmark;
+          current = bookmarkAction;
+          count = DELETE_ACTIONS.length;
+          choices = true;
+        }
         default -> {
           title = R.string.reader_menu;
           current = menu;
@@ -1155,7 +1447,10 @@ public final class ReaderActivity extends Activity {
               case CHOICE -> choiceRow(i);
               case SETTINGS -> ui.getString(SETTINGS[i]);
               case DISPLAY -> ui.getString(DISPLAY[i]);
-              default -> ui.getString(MENU[i]);
+              case BOOKMARKS -> bookmarkRow(i);
+              case BOOKMARK_ACTIONS -> ui.getString(BOOKMARK_ACTIONS[i]);
+              case BOOKMARK_DELETE -> ui.getString(DELETE_ACTIONS[i]);
+              default -> menuRow(i);
             };
         int col = i == current ? bright : quiet;
         if (i == current) {
@@ -1172,8 +1467,30 @@ public final class ReaderActivity extends Activity {
       String hint;
       if (settings) hint = settingValue();
       else if (screen == Screen.DISPLAY) hint = displayHeight();
+      else if (screen == Screen.BOOKMARKS && bookmark(bookmarkSlot) == null)
+        hint = ui.getString(R.string.save_bookmark_here);
+      else if (screen == Screen.BOOKMARK_ACTIONS || screen == Screen.BOOKMARK_DELETE)
+        hint = bookmarkName(bookmarkSlot, bookmark(bookmarkSlot));
       else hint = ui.getString(screen == Screen.MENU ? R.string.menu_hint : R.string.browse_hint);
       label(c, hint, 240, 474, 20, quiet, Paint.Align.CENTER);
+    }
+
+    private void drawBookmarkKeyboard(Canvas c) {
+      label(c, ui.getString(R.string.rename_bookmark), 35, 169, 27, bright, Paint.Align.LEFT);
+      label(c, bookmarkKeyboard.preview(), 240, 260, 28, bright, Paint.Align.CENTER);
+      int count = bookmarkKeyboard.count();
+      float width = 444f / count;
+      for (int key = 0; key < count; key++) {
+        float left = 18 + key * width;
+        boolean selected = key == bookmarkKeyboard.selection;
+        if (selected) {
+          paint.setColor(bright);
+          c.drawRect(left + 3, 391, left + width - 3, 395, paint);
+        }
+        label(c, bookmarkKeyboard.key(key, ui), left + width / 2, 380, 21,
+            selected ? bright : quiet, Paint.Align.CENTER, width - 6);
+      }
+      label(c, ui.getString(R.string.browse_hint), 240, 474, 20, quiet, Paint.Align.CENTER);
     }
   }
 }
