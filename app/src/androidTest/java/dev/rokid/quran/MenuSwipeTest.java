@@ -70,10 +70,14 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
           assertEquals(first % 114 + 1, surah());
           reader.onBackPressed();
           swipe(t + 1400, 40, false);
+          assertEquals("Menu, English translation, Off", label());
+          swipe(t + 1450, 40, false);
+          assertEquals("Menu, Bookmarks", label());
+          swipe(t + 1500, 40, false);
           assertEquals("Menu, Full printed page", label());
-          swipe(t + 1460, 40, false);
+          swipe(t + 1550, 40, false);
           assertEquals("Menu, Settings", label());
-          key(t + 1510, KeyEvent.KEYCODE_ENTER, 0);
+          key(t + 1590, KeyEvent.KEYCODE_ENTER, 0);
           assertTrue(label(), label().startsWith("Display,"));
           hud.performClick();
           assertTrue(label(), label().startsWith("Move up,"));
@@ -93,6 +97,116 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
           touch(t + 3020, t + 3040, MotionEvent.ACTION_UP, 230);
           assertTrue("Double-tapping the main menu must exit the reader", reader.isFinishing());
         });
+  }
+
+  public void testBookmarkSaveRenameUpdateOpenAndDelete() throws Throwable {
+    runTestOnUiThread(() -> {
+      reader.onBackPressed();
+      tabs(5);
+      assertEquals("Menu, Bookmarks", label());
+      hud.performClick();
+      assertEquals("Bookmark 1 · Empty", label());
+      tabs(4);
+      assertEquals("Bookmark 5 · Empty", label());
+      hud.performClick();
+      assertTrue(label(), label().startsWith("Bookmark 5 · Page "));
+      hud.performClick();
+      tabs(2);
+      assertEquals("Rename bookmark", label());
+      hud.performClick();
+      hud.performClick();
+      hud.performClick();
+      tabs(6);
+      hud.performClick();
+      reader.onBackPressed();
+      assertTrue(label(), label().startsWith("a · Page "));
+      reader.onBackPressed();
+      tabs(-1);
+      assertEquals("Menu, Full printed page", label());
+      hud.performClick();
+      key(SystemClock.uptimeMillis(), KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+      reader.onBackPressed();
+      tabs(5);
+      hud.performClick();
+      tabs(4);
+      hud.performClick();
+      tabs(1);
+      assertEquals("Update to current place", label());
+      hud.performClick();
+      String updated = label();
+      assertTrue(updated, updated.startsWith("a · Page "));
+      hud.performClick();
+      hud.performClick();
+      assertTrue(label(), label().contains("page " + updated.substring(updated.lastIndexOf(' ') + 1)));
+      reader.onBackPressed();
+      tabs(5);
+      hud.performClick();
+      tabs(4);
+      hud.performClick();
+      tabs(3);
+      hud.performClick();
+      assertEquals("Cancel", label());
+      tabs(1);
+      hud.performClick();
+      assertEquals("Bookmark 5 · Empty", label());
+    });
+  }
+
+  public void testOfflineTranslationInSilentAndRecitationModes() throws Throwable {
+    var drawnAyah = hud.getClass().getDeclaredField("translationAyah");
+    drawnAyah.setAccessible(true);
+    var translation = hud.getClass().getDeclaredField("translationLayout");
+    translation.setAccessible(true);
+    var mode = ReaderActivity.class.getDeclaredField("mode");
+    mode.setAccessible(true);
+    Mushaf book = new Mushaf(reader.getAssets());
+    runTestOnUiThread(() -> {
+      reader.onBackPressed();
+      tabs(6);
+      assertEquals("Menu, English translation, Off", label());
+      hud.performClick();
+      assertEquals("Menu, English translation, On", label());
+      tabs(-4);
+      hud.performClick();
+      assertTrue(label(), label().contains("Auto-scroll"));
+      hud.performClick();
+      assertTrue(label(), label().contains("Paused"));
+      drawHud();
+      try {
+        assertTrue(drawnAyah.getInt(hud) > 0);
+        mode.set(reader, ReaderActivity.Mode.LISTEN);
+        reader.followAt(book.firstWord[112]);
+        drawHud();
+        assertEquals(112001, drawnAyah.getInt(hud));
+        assertTrue(((android.text.StaticLayout) translation.get(hud)).getText().toString()
+            .startsWith("112:1  Say: He is Allah"));
+        reader.followAt(book.firstWord[114]);
+        drawHud();
+        assertEquals(114001, drawnAyah.getInt(hud));
+      } catch (IllegalAccessException e) {
+        throw new AssertionError(e);
+      }
+      reader.onBackPressed();
+      tabs(6);
+      hud.performClick();
+      assertEquals("Menu, English translation, Off", label());
+    });
+  }
+
+  private void drawHud() {
+    var frame = android.graphics.Bitmap.createBitmap(hud.getWidth(), hud.getHeight(),
+        android.graphics.Bitmap.Config.ARGB_8888);
+    try {
+      hud.draw(new android.graphics.Canvas(frame));
+    } finally {
+      frame.recycle();
+    }
+  }
+
+  private void tabs(int offset) {
+    int code = offset < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_TAB;
+    for (int i = 0; i < Math.abs(offset); i++)
+      key(SystemClock.uptimeMillis() + i * 250, code, 0);
   }
 
   public void testOpenQuranSwipesDuringAndAfterMicrophone() throws Throwable {
