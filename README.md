@@ -1,9 +1,9 @@
 # Quran for Rokid Glasses
 <img width="1080" height="720" alt="image" src="https://github.com/user-attachments/assets/34887632-88c9-4898-8dbf-aa7f2c69c714" />
 
-Read the 604-page Madinah Hafs mushaf on display-equipped Rokid Glasses. Swipe through the printed Arabic pages, let them scroll at your pace, or recite aloud and let the reader find your place. All 114 surahs and both speech models are on the glasses. Reading and recitation work offline.
+Read the 604-page Madinah Hafs mushaf on display-equipped Rokid Glasses. Swipe through the printed Arabic pages, let them scroll at your pace, or recite aloud and let the reader find your place. Save up to five bookmarks and optionally follow along with the English Pickthall translation. All 114 surahs, the translation, and both speech models work offline on the glasses.
 
-**[Download Quran.apk · 274.4 MB](https://github.com/error0327/rokid-quran/releases/download/v0.1.34/Quran.apk)** · [Release notes for 0.1.34](https://github.com/error0327/rokid-quran/releases/tag/v0.1.34)
+**[Download Quran.apk · 274.7 MB](https://github.com/error0327/rokid-quran/releases/download/v0.1.35/Quran.apk)** · [Release notes for 0.1.35](https://github.com/error0327/rokid-quran/releases/tag/v0.1.35)
 
 | Following a recitation | English controls | Arabic controls |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ Read the 604-page Madinah Hafs mushaf on display-equipped Rokid Glasses. Swipe t
 
 <img src="design/screenshots/hi-rokid-toolbox.png" width="350" alt="The Glasses app management card inside Hi Rokid Toolbox">
 
-To update an earlier installation, select the newer APK through the same menu. An in-place update keeps your reading position and settings. [Rokid Toolbox help](https://global.rokid.com/pages/faq)
+To update an earlier installation, select the newer APK through the same menu. An in-place update keeps your reading position, bookmarks, and settings. [Rokid Toolbox help](https://global.rokid.com/pages/faq)
 
 ## Uninstall with Hi Rokid
 
@@ -50,6 +50,6 @@ After Al-Fatiha, the reader can locate the next passage anywhere in the Quran an
 
 ## Source and credits
 
-This release uses the King Fahd Complex’s Madinah Hafs page artwork via Quran.ws, the Tarteel Arabic Quran Whisper model, and Yousif Gamal’s Tilawi streaming acoustic model. Tilawi is distributed under CC BY-NC 4.0. The release APK is the signed debug build tested on the emulator.
+This release uses the King Fahd Complex’s Madinah Hafs page artwork via Quran.ws, the Tarteel Arabic Quran Whisper model, and Yousif Gamal’s Tilawi streaming acoustic model. Tilawi is distributed under CC BY-NC 4.0. The English translation is by Muhammad Marmaduke Pickthall. The release APK is the signed debug build tested on Rokid Glasses.
 
-[Source for version 0.1.34](https://github.com/error0327/rokid-quran/tree/v0.1.34) · [Build instructions, component credits, and tests](https://github.com/error0327/rokid-quran/blob/v0.1.34/docs/development.md) · [Bundled notices](https://github.com/error0327/rokid-quran/tree/v0.1.34/app/src/main/assets/notices)
+[Source for version 0.1.35](https://github.com/error0327/rokid-quran/tree/v0.1.35) · [Build instructions, component credits, and tests](https://github.com/error0327/rokid-quran/blob/v0.1.35/docs/development.md) · [Bundled notices](https://github.com/error0327/rokid-quran/tree/v0.1.35/app/src/main/assets/notices)
