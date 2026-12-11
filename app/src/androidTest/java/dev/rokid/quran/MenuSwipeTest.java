@@ -152,6 +152,52 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
     });
   }
 
+  public void testReaderLabelsJuzAcrossPagesInEnglishAndArabic() throws Throwable {
+    var page = readerField("page");
+    var offset = readerField("offset");
+    var mode = readerField("mode");
+    var arabic = readerField("arabic");
+    var refresh = readerMethod("refresh");
+    var setLanguage = readerMethod("setLanguage", boolean.class);
+    runTestOnUiThread(() -> {
+      try {
+        int originalPage = page.getInt(reader);
+        float originalOffset = offset.getFloat(reader);
+        Object originalMode = mode.get(reader);
+        boolean originalArabic = arabic.getBoolean(reader);
+        try {
+          setLanguage.invoke(reader, false);
+          page.setInt(reader, 21);
+          mode.set(reader, ReaderActivity.Mode.OVERVIEW);
+          refresh.invoke(reader);
+          assertTrue(label(), label().contains("page 21, Juz 1"));
+          key(SystemClock.uptimeMillis(), KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+          assertTrue(label(), label().contains("page 22, Juz 2"));
+
+          mode.set(reader, ReaderActivity.Mode.MANUAL);
+          setLanguage.invoke(reader, true);
+          refresh.invoke(reader);
+          assertTrue(label(), label().contains("الصفحة ٢٢، الجزء ٢"));
+
+          page.setInt(reader, 62);
+          refresh.invoke(reader);
+          assertTrue(label(), label().contains("الصفحة ٦٢، الجزآن ٣ و٤"));
+          page.setInt(reader, 604);
+          refresh.invoke(reader);
+          assertTrue(label(), label().contains("الصفحة ٦٠٤، الجزء ٣٠"));
+        } finally {
+          page.setInt(reader, originalPage);
+          offset.setFloat(reader, originalOffset);
+          mode.set(reader, originalMode);
+          setLanguage.invoke(reader, originalArabic);
+          refresh.invoke(reader);
+        }
+      } catch (ReflectiveOperationException e) {
+        throw new AssertionError(e);
+      }
+    });
+  }
+
   public void testOfflineTranslationInSilentAndRecitationModes() throws Throwable {
     var drawnAyah = hud.getClass().getDeclaredField("translationAyah");
     drawnAyah.setAccessible(true);

@@ -286,6 +286,20 @@ public final class ReaderActivity extends Activity {
     return arabic ? book.arabic[number] : book.names[number];
   }
 
+  private String juzLabel(int printedPage) {
+    int juz = Mushaf.juzAtPageEnd(printedPage);
+    return Mushaf.startsJuzWithinPage(printedPage)
+        ? ui.getString(R.string.juz_range, juz - 1, juz)
+        : ui.getString(R.string.juz_number, juz);
+  }
+
+  private String pageLocation(int printedPage) {
+    return ui.getString(
+        R.string.page_location,
+        ui.getString(R.string.page_number, printedPage),
+        juzLabel(printedPage));
+  }
+
   private void save() {
     if (book != null)
       prefs
@@ -841,7 +855,8 @@ public final class ReaderActivity extends Activity {
             ? status
             : switch (screen) {
               case READER ->
-                  ui.getString(R.string.reader_label, surahName(displayedSurah()), page, footer());
+                  ui.getString(
+                      R.string.reader_label, surahName(displayedSurah()), page, juzLabel(page), footer());
               case MENU -> ui.getString(R.string.menu_label, menuRow(menu));
               case BOOKMARKS -> bookmarkRow(bookmarkSlot);
               case BOOKMARK_ACTIONS -> ui.getString(BOOKMARK_ACTIONS[bookmarkAction]);
@@ -1156,12 +1171,16 @@ public final class ReaderActivity extends Activity {
 
     private void drawPageHeader(Canvas c, int surahNumber, int margin, int baseline, int size) {
       String name = surahName(surahNumber);
+      String location = pageLocation(page);
+      label(c, location, 480 - margin, baseline, size, quiet, Paint.Align.RIGHT, 230);
+      float locationWidth = paint.measureText(location);
       meter.setColor(quiet);
       meter.setTextSize(16);
-      // Reserve a fixed slot so a charge update never moves the Arabic surah name.
-      float meterWidth = 70;
+      // Reserve a fixed slot for the battery so the header has room at every charge level.
+      float meterWidth = batteryPercent >= 0 ? Math.max(70, 27 + meter.measureText(batteryText)) : 0;
       float inset = arabic && batteryPercent >= 0 ? meterWidth + 9 : 0;
-      label(c, name, margin + inset, baseline, size, quiet, Paint.Align.LEFT);
+      float nameWidth = 480 - 2 * margin - locationWidth - meterWidth - 21;
+      label(c, name, margin + inset, baseline, size, quiet, Paint.Align.LEFT, nameWidth);
       if (batteryPercent >= 0) {
         float x = arabic ? 480 - margin - meterWidth : margin + paint.measureText(name) + 9;
         float top = baseline - 13;
@@ -1173,14 +1192,6 @@ public final class ReaderActivity extends Activity {
         c.drawRect(x + 2, top + 2, x + 2 + 15 * batteryPercent / 100f, top + 8, meter);
         c.drawText(batteryText, x + 27, baseline - 1, meter);
       }
-      label(
-          c,
-          ui.getString(R.string.page_number, page),
-          480 - margin,
-          baseline,
-          size,
-          quiet,
-          Paint.Align.RIGHT);
     }
 
     private void drawPage(Canvas c) {
@@ -1237,7 +1248,7 @@ public final class ReaderActivity extends Activity {
           float nextY = dividerY + Mushaf.PAGE_GAP * scaledHeight;
           label(
               c,
-              ui.getString(R.string.page_number, firstPage + 1),
+              pageLocation(firstPage + 1),
               240,
               nextY - 5,
               14,

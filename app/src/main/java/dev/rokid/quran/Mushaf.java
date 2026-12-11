@@ -21,6 +21,13 @@ final class Mushaf {
   final float[] top = new float[605], bottom = new float[605];
   static final float WINDOW = .27f;
   static final float PAGE_GAP = .032f;
+  // Tanzil Juz start ayahs mapped to the bundled Madinah Hafs word index.
+  // https://tanzil.net/docs/quran_metadata
+  private static final int[] JUZ_START_PAGES = {
+    1, 22, 42, 62, 82, 102, 121, 142, 162, 182,
+    201, 222, 242, 262, 282, 302, 322, 342, 362, 382,
+    402, 422, 442, 462, 482, 502, 522, 542, 562, 582
+  };
 
   Mushaf(AssetManager assets) throws IOException {
     try (BufferedReader r = reader(assets, "chapters.tsv")) {
@@ -67,6 +74,15 @@ final class Mushaf {
 
   private static BufferedReader reader(AssetManager a, String name) throws IOException {
     return new BufferedReader(new InputStreamReader(a.open(name), StandardCharsets.UTF_8));
+  }
+
+  static int juzAtPageEnd(int page) {
+    int index = Arrays.binarySearch(JUZ_START_PAGES, page);
+    return index >= 0 ? index + 1 : -index - 1;
+  }
+
+  static boolean startsJuzWithinPage(int page) {
+    return page == 62 || page == 121 || page == 201 || page == 502;
   }
 
   static String normalize(String text) {
