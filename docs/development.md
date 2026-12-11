@@ -2,9 +2,9 @@
 
 ## Build
 
-Clone the release with `git clone --branch v0.1.35 --recurse-submodules https://github.com/error0327/rokid-quran.git`, or run `git submodule update --init --recursive` in an existing clone. Use JDK 17, Android SDK 35, NDK 28.2.13676358 and CMake 3.22.1. Run `python tools/prepare_acoustic_trial.py` with Python 3.11 or later to fetch and verify the model assets and ONNX Runtime. Run `gradlew.bat :app:assembleDebug` on Windows. The installable output is `app/build/outputs/apk/debug/Quran.apk` with 32-bit ARM, 64-bit ARM, and x86-64 libraries.
+Clone the release with `git clone --branch v0.1.36 --recurse-submodules https://github.com/error0327/rokid-quran.git`, or run `git submodule update --init --recursive` in an existing clone. Use JDK 17, Android SDK 35, NDK 28.2.13676358 and CMake 3.22.1. Run `python tools/prepare_acoustic_trial.py` with Python 3.11 or later to fetch and verify the model assets and ONNX Runtime. Run `gradlew.bat :app:assembleDebug` on Windows. The installable output is `app/build/outputs/apk/debug/Quran.apk` with 32-bit ARM, 64-bit ARM, and x86-64 libraries.
 
-The 0.1.35 APK is 274.7 MB, below the Hi Rokid transfer limit of 300 MB. Android extracts the native libraries for the device’s CPU during installation. Both recitation models and the English translation are included for offline use.
+The 0.1.36 APK is 274.7 MB, below the Hi Rokid transfer limit of 300 MB. Android extracts the native libraries for the device’s CPU during installation. Both recitation models and the English translation are included for offline use.
 
 ## Sources
 

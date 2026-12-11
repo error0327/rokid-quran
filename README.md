@@ -3,7 +3,7 @@
 
 Read the 604-page Madinah Hafs mushaf on display-equipped Rokid Glasses. Swipe through the printed Arabic pages, let them scroll at your pace, or recite aloud and let the reader find your place. Save up to five bookmarks and optionally follow along with the English Pickthall translation. All 114 surahs, the translation, and both speech models work offline on the glasses.
 
-**[Download Quran.apk · 274.7 MB](https://github.com/error0327/rokid-quran/releases/download/v0.1.35/Quran.apk)** · [Release notes for 0.1.35](https://github.com/error0327/rokid-quran/releases/tag/v0.1.35)
+**[Download Quran.apk · 274.7 MB](https://github.com/error0327/rokid-quran/releases/download/v0.1.36/Quran.apk)** · [Release notes for 0.1.36](https://github.com/error0327/rokid-quran/releases/tag/v0.1.36)
 
 | Following a recitation | English controls | Arabic controls |
 | --- | --- | --- |
@@ -35,6 +35,7 @@ If your version only offers installation here, open **Remote Control** in Toolbo
 | What you want to do | How |
 | --- | --- |
 | Read or find a surah | Choose **Open Quran** to resume, or **Surahs** to browse the Arabic and English index. Each swipe glides forward or backward by one printed line, even across a page break. **Full printed page** shows the whole page. |
+| Find the Juz | Look beside the printed page number in the reader header. Pages shared by two Juz show both numbers. |
 | Follow your voice | Tap in the reader and recite a few words. The matched verse line appears in the second row. Surah headings and any printed Basmala appear before the opening verse. If you swipe while listening, the app searches the selected verse line and the next two verse lines. Tap again to stop the microphone and keep your place. |
 | Follow a reciter across the room | Choose **Settings → Audio source → Open hall reading**, then tap in the reader to listen. The waveform shows the sound reaching the microphone while the app looks for a match. |
 | Read at a steady pace | Choose **Silent auto-scroll**. Swipe forward to speed up or backward to slow down. Tap to pause or resume. Within a surah, the scroll moves faster through the gap between pages, then returns to your chosen pace for the next line. |
@@ -52,4 +53,4 @@ After Al-Fatiha, the reader can locate the next passage anywhere in the Quran an
 
 This release uses the King Fahd Complex’s Madinah Hafs page artwork via Quran.ws, the Tarteel Arabic Quran Whisper model, and Yousif Gamal’s Tilawi streaming acoustic model. Tilawi is distributed under CC BY-NC 4.0. The English translation is by Muhammad Marmaduke Pickthall. The release APK is the signed debug build tested on Rokid Glasses.
 
-[Source for version 0.1.35](https://github.com/error0327/rokid-quran/tree/v0.1.35) · [Build instructions, component credits, and tests](https://github.com/error0327/rokid-quran/blob/v0.1.35/docs/development.md) · [Bundled notices](https://github.com/error0327/rokid-quran/tree/v0.1.35/app/src/main/assets/notices)
+[Source for version 0.1.36](https://github.com/error0327/rokid-quran/tree/v0.1.36) · [Build instructions, component credits, and tests](https://github.com/error0327/rokid-quran/blob/v0.1.36/docs/development.md) · [Bundled notices](https://github.com/error0327/rokid-quran/tree/v0.1.36/app/src/main/assets/notices)
