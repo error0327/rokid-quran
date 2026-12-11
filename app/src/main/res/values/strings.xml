@@ -29,12 +29,15 @@
     <string name="overview_hint">"Swipe pages  ·  Tap for mic"</string>
     <string name="ready_hint">"Tap for mic  ·  Swipe for menu"</string>
     <string name="page_error">"Page unavailable"</string>
-    <string name="reader_label">"%1$s, page %2$d, %3$s"</string>
+    <string name="reader_label">"%1$s, page %2$d, %3$s, %4$s"</string>
     <string name="menu_label">"Menu, %1$s"</string>
     <string name="surah_label">"Surahs, %1$d, %2$s"</string>
     <string name="item_value">"%1$s, %2$s"</string>
     <string name="selected_choice">"%1$s ✓"</string>
     <string name="page_number">"Page %1$d"</string>
+    <string name="page_location">"%1$s · %2$s"</string>
+    <string name="juz_number">"Juz %1$d"</string>
+    <string name="juz_range">"Juz %1$d–%2$d"</string>
     <string name="reader_menu">"Reader menu"</string>
     <string name="index_count">"%1$d / %2$d"</string>
     <string name="index_name">"%1$d  %2$s"</string>
