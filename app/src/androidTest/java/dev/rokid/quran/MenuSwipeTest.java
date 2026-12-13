@@ -272,7 +272,7 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
     });
   }
 
-  public void testSilentScrollAcceleratesOnlyBetweenLinesOfOneSurah() throws Throwable {
+  public void testSilentScrollAcceleratesAtBottomOfWindow() throws Throwable {
     var book = new Mushaf(reader.getAssets());
     var mode = readerField("mode");
     var speed = readerField("speed");
@@ -291,17 +291,18 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
         refresh.invoke(reader);
         int nextLine = book.lineAt(book.pageFirst[4]);
         int imageHeight = 893;
-        float gapStart = book.lines.get(nextLine - 1).bottomPx() / (float) imageHeight - .08f;
+        float gapStart = book.lines.get(nextLine - 1).bottomPx() / (float) imageHeight - Mushaf.WINDOW;
         float gapEnd = book.scrollLimit(3) + book.lines.get(nextLine).topPx() / (float) imageHeight
-            - book.top[4] - .08f;
+            - book.top[4] - Mushaf.WINDOW;
         float step = .25f / (15 * 8);
-        for (float start : new float[] {gapStart - .01f, gapStart + .001f, gapEnd + .001f}) {
+        for (float start : new float[] {gapStart - .01f, gapStart + .001f, gapEnd + .001f,
+            gapStart + Mushaf.WINDOW - .08f + .001f}) {
           offset.setFloat(reader, start);
           lastFrame.setLong(reader, 0);
           tick.invoke(reader, 250L);
           float advanced = offset.getFloat(reader) - start;
           if (start > gapStart && start < gapEnd)
-            assertTrue("The gap should pass faster", advanced > step * 3);
+            assertEquals("The gap should pass faster", step * 6, advanced, .0001f);
           else assertEquals("Reading pace", step, advanced, .0001f);
         }
         offset.setFloat(reader, gapEnd - .001f);
@@ -312,11 +313,36 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
 
         page.setInt(reader, 1);
         refresh.invoke(reader);
-        float opening = book.scrollLimit(1) - .08f;
-        offset.setFloat(reader, opening);
+        offset.setFloat(reader, book.bottom[1]);
         lastFrame.setLong(reader, 0);
         tick.invoke(reader, 250L);
-        assertEquals("A new surah keeps its usual pace", step, offset.getFloat(reader) - opening, .0001f);
+        assertEquals("New surah across pages", step * 6, offset.getFloat(reader) - book.bottom[1], .0001f);
+
+        // The expanded preview already shows Al-Baqarah at this offset.
+        var height = readerField("height");
+        int originalHeight = height.getInt(reader);
+        height.setInt(reader, 0);
+        float visible = book.bottom[1] + .12f;
+        offset.setFloat(reader, visible);
+        lastFrame.setLong(reader, 0);
+        tick.invoke(reader, 250L);
+        height.setInt(reader, originalHeight);
+        assertEquals("Decorated preview", step, offset.getFloat(reader) - visible, .0001f);
+
+        page.setInt(reader, 604);
+        refresh.invoke(reader);
+        int nas = book.lineAt(book.firstWord[114]);
+        float heading = book.lines.get(nas - 1).bottomPx() / (float) imageHeight - Mushaf.WINDOW;
+        offset.setFloat(reader, heading - step / 2);
+        lastFrame.setLong(reader, 0);
+        tick.invoke(reader, 250L);
+        assertEquals("Speed up mid-frame at the An-Nas heading",
+            heading + 3 * step, offset.getFloat(reader), .0001f);
+        float verse = book.lines.get(nas).topPx() / (float) imageHeight - Mushaf.WINDOW;
+        offset.setFloat(reader, verse + .001f);
+        lastFrame.setLong(reader, 0);
+        tick.invoke(reader, 250L);
+        assertEquals("Normal pace at An-Nas", verse + .001f + step, offset.getFloat(reader), .0001f);
         mode.set(reader, ReaderActivity.Mode.PAUSED);
       } catch (ReflectiveOperationException e) {
         throw new AssertionError(e);
@@ -567,7 +593,7 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
     tapAndWait();
     runTestOnUiThread(
         () -> {
-          assertTrue(label(), label().contains("page 1, Paused"));
+          assertTrue(label(), label().contains("page 1, Juz 1, Paused"));
           float offset = reader.getSharedPreferences("reader", 0).getFloat("offset", 0);
           assertTrue("Next page must be in view", offset > book.bottom[1] + Mushaf.PAGE_GAP);
           assertTrue(
@@ -577,7 +603,7 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
     long deadline = SystemClock.uptimeMillis() + 16000;
     do {
       boolean[] crossed = {false};
-      runTestOnUiThread(() -> crossed[0] = label().contains("page 2, Auto-scroll"));
+      runTestOnUiThread(() -> crossed[0] = label().contains("page 2, Juz 1, Auto-scroll"));
       if (crossed[0]) return;
       SystemClock.sleep(100);
     } while (SystemClock.uptimeMillis() < deadline);

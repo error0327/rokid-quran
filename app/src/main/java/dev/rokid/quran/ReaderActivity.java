@@ -83,7 +83,7 @@ public final class ReaderActivity extends Activity {
     R.string.move_up, R.string.center_display, R.string.move_down
   };
   private static final int[] SECONDS = {12, 8, 5, 3};
-  private static final float SILENT_READING_ANCHOR = .08f;
+  private static final float TRANSLATION_ANCHOR = .08f;
   private static final float PAGE_GAP_SPEEDUP = 6f;
   private static final int TRANSLATION_GAP = 28;
   private static final int TRANSLATION_BOTTOM = 630;
@@ -321,6 +321,8 @@ public final class ReaderActivity extends Activity {
       reciter = null;
     }
     if (mode == Mode.LISTEN) {
+      finishFollowScroll();
+      displayedRow = readingRows.rowAtLine(followedLine);
       mode = Mode.MANUAL;
       status = "";
     }
@@ -342,6 +344,10 @@ public final class ReaderActivity extends Activity {
     alignReadingLines();
     screen = Screen.READER;
     mode = Mode.LISTEN;
+    if (headingAtBottom(followedLine)) {
+      finishFollowScroll();
+      scrollToLine(followedLine);
+    }
     status =
         ui.getString(recognizer.isReady() ? R.string.opening_mic : R.string.recognizer_loading);
     refresh();
@@ -440,9 +446,18 @@ public final class ReaderActivity extends Activity {
             : book.top[page];
   }
 
+  private boolean headingAtBottom(int line) {
+    // The matched line normally sits in row two. A heading adds one artwork row
+    // between the next two printed lines.
+    int ahead = line + ROW_COUNT - 2;
+    return ahead < book.lines.size()
+        && readingRows.rowAtLine(ahead) > readingRows.rowAtLine(ahead - 1) + 1;
+  }
+
   private void scrollToLine(int target) {
-    if (target == followedLine) return;
-    int targetRow = readingRows.rowAtLine(target);
+    boolean preview = mode == Mode.LISTEN && headingAtBottom(target);
+    int targetRow = readingRows.rowAtLine(target) + (preview ? 1 : 0);
+    if (target == followedLine && (followScroll != null || displayedRow == targetRow)) return;
     float distance = targetRow - displayedRow;
     // Nearby matches share printed rows. For a new passage, slide one screenful
     // directly from the visible text into its destination without rendering intervening pages.
@@ -452,11 +467,19 @@ public final class ReaderActivity extends Activity {
     distance = Math.max(-ROW_COUNT, Math.min(ROW_COUNT, distance));
     followedLine = target;
     updateReadingPosition();
+    // The last line can already be in row two after previewing a heading.
     displayedRow = scrollStart = targetRow - distance;
+    if (distance == 0) return;
     outgoingPanel = outgoing;
     outgoingPaint.setAlpha(255);
     followScroll = ValueAnimator.ofFloat(scrollStart, targetRow);
-    followScroll.setDuration(190 + Math.round(40 * Math.abs(distance)));
+    int bottomRow = targetRow + ROW_COUNT - 2;
+    boolean pageTurn = bottomRow < readingRows.size()
+        && readingRows.get(bottomRow).page() != readingRows.get(bottomRow - 1).page();
+    long duration = 190 + Math.round(40 * Math.abs(distance));
+    if (mode == Mode.LISTEN && !capture && distance > 0 && (preview || pageTurn))
+      duration = Math.round(duration / PAGE_GAP_SPEEDUP);
+    followScroll.setDuration(duration);
     followScroll.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
     followScroll.addUpdateListener(
         a -> {
@@ -906,7 +929,7 @@ public final class ReaderActivity extends Activity {
     if (mode == Mode.LISTEN) return lock < 0 ? null : book.words.get(lock);
     if (mode != Mode.SILENT && mode != Mode.PAUSED) return null;
     int visiblePage = page;
-    float y = offset + SILENT_READING_ANCHOR;
+    float y = offset + TRANSLATION_ANCHOR;
     if (page < 604 && y >= book.scrollLimit(page)) {
       visiblePage++;
       y = book.top[visiblePage] + y - book.scrollLimit(page);
@@ -986,7 +1009,7 @@ public final class ReaderActivity extends Activity {
     float dt = Math.min(now - lastFrame, 250) / 1000f;
     lastFrame = now;
     float limit = book.scrollLimit(page);
-    offset = advanceAcrossPageGap(dt / (15 * SECONDS[speed]), limit);
+    offset = advanceAcrossGap(dt / (15 * SECONDS[speed]));
     if (offset >= limit) {
       if (page < 604) {
         // The top of the next page has reached the top of the reading window.
@@ -1002,27 +1025,59 @@ public final class ReaderActivity extends Activity {
     if (mode == Mode.SILENT) hud.postInvalidateDelayed(40);
   }
 
-  private float advanceAcrossPageGap(float distance, float pageLimit) {
-    float next = offset + distance;
-    if (page == 604 || next < book.bottom[page] || bitmap == null) return next;
-    int incomingWord = book.pageFirst[page + 1];
-    if (book.words.get(incomingWord - 1).surah() != book.words.get(incomingWord).surah())
-      return next;
-    Bitmap incoming = pageImage(page + 1);
-    if (incoming == null) return next;
+  // Decorated page openings expand the bottom of the clip as they enter the HUD.
+  // Use the same bounds for timing and drawing, including at low display positions.
+  private float previewExtraHeight(float seam, float scaledHeight) {
+    float heading = book.words.get(book.pageFirst[page + 1]).y() - book.top[page + 1];
+    float reveal =
+        Math.min(1, Math.min((Mushaf.WINDOW - seam) / .08f, (seam + Mushaf.PAGE_GAP) / .06f));
+    float extra = Math.max(0, reveal) * Math.max(0, Math.min(.13f, heading - .05f)) * scaledHeight;
+    float available = TRANSLATION_BOTTOM - height * 17 - 458
+        - TRANSLATION_GAP - MIN_TRANSLATION_LINE_HEIGHT;
+    return Math.min(extra, Math.max(0, available));
+  }
 
-    // Keep the normal pace until the last line clears the reading position. Resume it
-    // when the top of the next line reaches that same position in the scrolling window.
-    int incomingLine = book.lineAt(incomingWord);
-    float gapStart = book.lines.get(incomingLine - 1).bottomPx() / (float) bitmap.getHeight()
-        - SILENT_READING_ANCHOR;
-    float gapEnd = pageLimit + book.lines.get(incomingLine).topPx() / (float) incoming.getHeight()
-        - book.top[page + 1] - SILENT_READING_ANCHOR;
-    float start = Math.max(offset, gapStart);
-    if (next <= start || start >= gapEnd) return next;
-    float remaining = next - start;
-    float fasterDistance = Math.min(gapEnd - start, remaining * PAGE_GAP_SPEEDUP);
-    return start + fasterDistance + (remaining - fasterDistance / PAGE_GAP_SPEEDUP);
+  private boolean gapAtBottom(float start) {
+    int visiblePage = page;
+    float y = start + Mushaf.WINDOW;
+    Bitmap image = bitmap;
+    if (page < 604 && start >= book.bottom[page]) {
+      float scaledHeight = 446f * image.getHeight() / image.getWidth();
+      float seam = book.bottom[page] + Mushaf.WINDOW - start;
+      y += previewExtraHeight(seam, scaledHeight) / scaledHeight;
+      if (y < book.scrollLimit(page)) return true; // Page number and divider.
+      visiblePage++;
+      y = book.top[visiblePage] + y - book.scrollLimit(page);
+      image = pageImage(visiblePage);
+      if (image == null) return false;
+    }
+    // Printed line crops abut within a passage. The space between passages
+    // contains the surah heading and any unnumbered Basmala.
+    float pixel = y * image.getHeight();
+    for (int i = book.lineAt(book.pageFirst[visiblePage]); i < book.lines.size(); i++) {
+      Mushaf.PrintedLine line = book.lines.get(i);
+      if (line.page() != visiblePage) break;
+      if (pixel < line.bottomPx()) return pixel < line.topPx();
+    }
+    return visiblePage < 604;
+  }
+
+  private float advanceAcrossGap(float distance) {
+    float next = offset + distance;
+    if (bitmap == null || distance <= 0) return next;
+    boolean inGap = gapAtBottom(offset);
+    if (inGap) next = offset + distance * PAGE_GAP_SPEEDUP;
+    if (gapAtBottom(next) == inGap) return next;
+
+    // Split a frame that straddles an edge. The growing page preview makes
+    // the visible edge move nonlinearly, so locate it in scroll coordinates.
+    float low = offset, high = next;
+    for (int i = 0; i < 10; i++) {
+      float mid = (low + high) / 2;
+      if (gapAtBottom(mid) == inGap) low = mid;
+      else high = mid;
+    }
+    return high + (next - high) * (inGap ? 1 / PAGE_GAP_SPEEDUP : PAGE_GAP_SPEEDUP);
   }
 
   private final class Hud extends View {
@@ -1227,18 +1282,7 @@ public final class ReaderActivity extends Activity {
         float seam = end - start;
         boolean overlap = firstPage < 604 && start > book.bottom[firstPage];
         if (overlap) {
-          // Decorated openings need extra room for the first line below the surah heading.
-          float heading =
-              book.words.get(book.pageFirst[firstPage + 1]).y() - book.top[firstPage + 1];
-          float reveal =
-              Math.min(1, Math.min((Mushaf.WINDOW - seam) / .08f, (seam + Mushaf.PAGE_GAP) / .06f));
-          extraHeight =
-              Math.max(0, reveal) * Math.max(0, Math.min(.13f, heading - .05f)) * scaledHeight;
-          // At low display positions, a decorated page preview can grow into the translation area.
-          // Use the same preview bounds with translation on or off so toggling it never moves text.
-          float available = TRANSLATION_BOTTOM - height * 17 - 458
-              - TRANSLATION_GAP - MIN_TRANSLATION_LINE_HEIGHT;
-          extraHeight = Math.min(extraHeight, Math.max(0, available));
+          extraHeight = previewExtraHeight(seam, scaledHeight);
         }
         c.save();
         c.clipRect(12, 220, 458, 220 + destHeight + extraHeight);
