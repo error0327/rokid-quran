@@ -13,6 +13,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.*;
+import android.graphics.drawable.Drawable;
 import android.os.*;
 import android.text.Layout;
 import android.text.StaticLayout;
@@ -1082,6 +1083,9 @@ public final class ReaderActivity extends Activity {
 
   private final class Hud extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint menuPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Typeface menuBold = Typeface.create(Typeface.SERIF, Typeface.BOLD);
+    private final Drawable ornament = getDrawable(R.drawable.menu_ornament);
     private final TextPaint translationPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private StaticLayout translationLayout;
     private int translationAyah;
@@ -1096,6 +1100,8 @@ public final class ReaderActivity extends Activity {
 
     Hud() {
       super(ReaderActivity.this);
+      menuPaint.setTextAlign(Paint.Align.CENTER);
+      menuPaint.setStrokeWidth(1.5f);
       setBackgroundColor(Color.BLACK);
       setFocusableInTouchMode(true);
       setDefaultFocusHighlightEnabled(false);
@@ -1436,6 +1442,34 @@ public final class ReaderActivity extends Activity {
       c.restore();
     }
 
+    private void drawOrnament(Canvas c, int x, int y, int radius) {
+      ornament.setBounds(x - radius, y - radius, x + radius, y + radius);
+      ornament.draw(c);
+    }
+
+    private void drawMenuText(Canvas c, String text, int y, int size, boolean selected) {
+      menuPaint.setTypeface(selected ? menuBold : Typeface.SERIF);
+      menuPaint.setTextSize(size);
+      menuPaint.setColor(selected ? bright : quiet);
+      float width = menuPaint.measureText(text);
+      // Give long labels more room by moving the ornaments out before scaling the type.
+      int clearance = 40; // 29 px to the tip of the line plus space before the text.
+      int inset = Math.max(36, Math.min(68, (int) (240 - clearance - width / 2)));
+      int span = selected ? 480 - 2 * (inset + clearance) : 424;
+      if (width > span) menuPaint.setTextSize(size * span / width);
+      float baseline = y - (menuPaint.ascent() + menuPaint.descent()) / 2;
+      c.drawText(text, 240, baseline, menuPaint);
+      if (!selected) return;
+      drawSelectionMark(c, inset, y);
+      drawSelectionMark(c, 480 - inset, y);
+    }
+
+    private void drawSelectionMark(Canvas c, int x, int y) {
+      drawOrnament(c, x, y, 15);
+      c.drawLine(x - 29, y, x - 18, y, menuPaint);
+      c.drawLine(x + 18, y, x + 29, y, menuPaint);
+    }
+
     private void drawList(Canvas c) {
       boolean index = screen == Screen.SURAHS, settings = screen == Screen.SETTINGS;
       boolean choices = screen == Screen.CHOICE;
@@ -1483,19 +1517,25 @@ public final class ReaderActivity extends Activity {
           count = MENU.length;
         }
       }
-      label(c, ui.getString(title), 35, 169, 27, bright, Paint.Align.LEFT);
-      if (index)
-        label(
-            c,
-            ui.getString(R.string.index_count, surah, 114),
-            445,
-            169,
-            21,
-            quiet,
-            Paint.Align.RIGHT);
+      String heading = ui.getString(title);
+      if (index) {
+        // Keep the current number first in the fraction even within an RTL heading.
+        heading += "   \u2066" + ui.getString(R.string.index_count, surah, 114) + "\u2069";
+      }
+      drawMenuText(c, heading, 160, arabic ? 29 : 24, false);
+      menuPaint.setColor(Color.rgb(53, 127, 66));
+      c.drawLine(85, 197, 210, 197, menuPaint);
+      c.drawLine(270, 197, 395, 197, menuPaint);
+      drawOrnament(c, 240, 197, 20);
+      c.drawLine(125, 438, 228, 438, menuPaint);
+      c.drawLine(252, 438, 355, 438, menuPaint);
+      c.save();
+      c.rotate(45, 240, 438);
+      c.drawRect(236, 434, 244, 442, menuPaint);
+      c.restore();
       for (int row = 0; row < (choices ? count : 3); row++) {
         int i = choices ? row : Math.floorMod(current + row - 1, count);
-        int y = choices ? 320 + (2 * row - count + 1) * 34 : 252 + row * 68;
+        int y = choices ? 318 + (2 * row - count + 1) * 28 : 250 + row * 68;
         String s =
             switch (screen) {
               case SURAHS -> ui.getString(R.string.index_name, i + 1, surahName(i + 1));
@@ -1507,17 +1547,14 @@ public final class ReaderActivity extends Activity {
               case BOOKMARK_DELETE -> ui.getString(DELETE_ACTIONS[i]);
               default -> menuRow(i);
             };
-        int col = i == current ? bright : quiet;
-        if (i == current) {
-          paint.setColor(bright);
-          int edge = arabic ? 446 : 30;
-          c.drawRect(edge, y - 24, edge + 4, y + 6, paint);
-        }
-        label(c, s, 46, y, index ? 23 : 28, col, Paint.Align.LEFT);
         if (index) {
           String alternate = arabic ? book.names[i + 1] : book.arabic[i + 1];
-          label(c, alternate, 445, y, arabic ? 23 : 31, col, Paint.Align.RIGHT);
+          s += "  ·  " + alternate;
         }
+        int size = i == current ? 43 : 26;
+        if (arabic) size += 5;
+        if (choices && count == 4) size = Math.min(size, 32);
+        drawMenuText(c, s, y, size, i == current);
       }
       String hint;
       if (settings) hint = settingValue();
@@ -1527,7 +1564,7 @@ public final class ReaderActivity extends Activity {
       else if (screen == Screen.BOOKMARK_ACTIONS || screen == Screen.BOOKMARK_DELETE)
         hint = bookmarkName(bookmarkSlot, bookmark(bookmarkSlot));
       else hint = ui.getString(screen == Screen.MENU ? R.string.menu_hint : R.string.browse_hint);
-      label(c, hint, 240, 474, 20, quiet, Paint.Align.CENTER);
+      label(c, hint, 240, 489, 20, quiet, Paint.Align.CENTER);
     }
 
     private void drawBookmarkKeyboard(Canvas c) {

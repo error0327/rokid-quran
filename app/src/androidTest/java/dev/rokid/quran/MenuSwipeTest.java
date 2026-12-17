@@ -40,6 +40,51 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
     }
   }
 
+  public void testClassicMenuSelectionAtBothDisplayLimits() throws Throwable {
+    var height = readerField("height");
+    var arabic = readerField("arabic");
+    var setLanguage = readerMethod("setLanguage", boolean.class);
+    runTestOnUiThread(() -> {
+      reader.onBackPressed();
+      tabs(1);
+      try {
+        int savedHeight = height.getInt(reader);
+        boolean savedArabic = arabic.getBoolean(reader);
+        try {
+          for (boolean rtl : new boolean[] {false, true}) {
+            setLanguage.invoke(reader, rtl);
+            for (int position : new int[] {-5, 5}) {
+              height.setInt(reader, position);
+              var frame = captureHud();
+              try {
+                float scale = Math.min(frame.getWidth() / 480f, frame.getHeight() / 640f);
+                int top = Math.round((frame.getHeight() - 640 * scale) / 2 + position * 17 * scale);
+                int left = Math.round((frame.getWidth() - 480 * scale) / 2);
+                assertTrue("Heading", litRows(frame, top, scale, 140, 180));
+                assertTrue("Footer", litRows(frame, top, scale, 465, 505));
+                int y = top + Math.round(318 * scale);
+                for (int x : new int[] {68, 412})
+                  assertTrue("Selected row ornament",
+                      android.graphics.Color.green(frame.getPixel(left + Math.round(x * scale), y))
+                          > 100);
+                for (int x : new int[] {12, 106, 374, 468})
+                  assertEquals(android.graphics.Color.BLACK,
+                      frame.getPixel(left + Math.round(x * scale), y));
+              } finally {
+                frame.recycle();
+              }
+            }
+          }
+        } finally {
+          height.setInt(reader, savedHeight);
+          setLanguage.invoke(reader, savedArabic);
+        }
+      } catch (ReflectiveOperationException e) {
+        throw new AssertionError(e);
+      }
+    });
+  }
+
   public void testOneMovementPerSwipeAcrossMenus() throws Throwable {
     runTestOnUiThread(
         () -> {
