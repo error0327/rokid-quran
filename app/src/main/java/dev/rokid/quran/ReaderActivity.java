@@ -13,6 +13,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.*;
+import android.graphics.drawable.Drawable;
 import android.os.*;
 import android.text.Layout;
 import android.text.StaticLayout;
@@ -83,7 +84,7 @@ public final class ReaderActivity extends Activity {
     R.string.move_up, R.string.center_display, R.string.move_down
   };
   private static final int[] SECONDS = {12, 8, 5, 3};
-  private static final float SILENT_READING_ANCHOR = .08f;
+  private static final float TRANSLATION_ANCHOR = .08f;
   private static final float PAGE_GAP_SPEEDUP = 6f;
   private static final int TRANSLATION_GAP = 28;
   private static final int TRANSLATION_BOTTOM = 630;
@@ -321,6 +322,8 @@ public final class ReaderActivity extends Activity {
       reciter = null;
     }
     if (mode == Mode.LISTEN) {
+      finishFollowScroll();
+      displayedRow = readingRows.rowAtLine(followedLine);
       mode = Mode.MANUAL;
       status = "";
     }
@@ -342,6 +345,10 @@ public final class ReaderActivity extends Activity {
     alignReadingLines();
     screen = Screen.READER;
     mode = Mode.LISTEN;
+    if (headingAtBottom(followedLine)) {
+      finishFollowScroll();
+      scrollToLine(followedLine);
+    }
     status =
         ui.getString(recognizer.isReady() ? R.string.opening_mic : R.string.recognizer_loading);
     refresh();
@@ -440,9 +447,18 @@ public final class ReaderActivity extends Activity {
             : book.top[page];
   }
 
+  private boolean headingAtBottom(int line) {
+    // The matched line normally sits in row two. A heading adds one artwork row
+    // between the next two printed lines.
+    int ahead = line + ROW_COUNT - 2;
+    return ahead < book.lines.size()
+        && readingRows.rowAtLine(ahead) > readingRows.rowAtLine(ahead - 1) + 1;
+  }
+
   private void scrollToLine(int target) {
-    if (target == followedLine) return;
-    int targetRow = readingRows.rowAtLine(target);
+    boolean preview = mode == Mode.LISTEN && headingAtBottom(target);
+    int targetRow = readingRows.rowAtLine(target) + (preview ? 1 : 0);
+    if (target == followedLine && (followScroll != null || displayedRow == targetRow)) return;
     float distance = targetRow - displayedRow;
     // Nearby matches share printed rows. For a new passage, slide one screenful
     // directly from the visible text into its destination without rendering intervening pages.
@@ -452,11 +468,19 @@ public final class ReaderActivity extends Activity {
     distance = Math.max(-ROW_COUNT, Math.min(ROW_COUNT, distance));
     followedLine = target;
     updateReadingPosition();
+    // The last line can already be in row two after previewing a heading.
     displayedRow = scrollStart = targetRow - distance;
+    if (distance == 0) return;
     outgoingPanel = outgoing;
     outgoingPaint.setAlpha(255);
     followScroll = ValueAnimator.ofFloat(scrollStart, targetRow);
-    followScroll.setDuration(190 + Math.round(40 * Math.abs(distance)));
+    int bottomRow = targetRow + ROW_COUNT - 2;
+    boolean pageTurn = bottomRow < readingRows.size()
+        && readingRows.get(bottomRow).page() != readingRows.get(bottomRow - 1).page();
+    long duration = 190 + Math.round(40 * Math.abs(distance));
+    if (mode == Mode.LISTEN && !capture && distance > 0 && (preview || pageTurn))
+      duration = Math.round(duration / PAGE_GAP_SPEEDUP);
+    followScroll.setDuration(duration);
     followScroll.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
     followScroll.addUpdateListener(
         a -> {
@@ -906,7 +930,7 @@ public final class ReaderActivity extends Activity {
     if (mode == Mode.LISTEN) return lock < 0 ? null : book.words.get(lock);
     if (mode != Mode.SILENT && mode != Mode.PAUSED) return null;
     int visiblePage = page;
-    float y = offset + SILENT_READING_ANCHOR;
+    float y = offset + TRANSLATION_ANCHOR;
     if (page < 604 && y >= book.scrollLimit(page)) {
       visiblePage++;
       y = book.top[visiblePage] + y - book.scrollLimit(page);
@@ -986,7 +1010,7 @@ public final class ReaderActivity extends Activity {
     float dt = Math.min(now - lastFrame, 250) / 1000f;
     lastFrame = now;
     float limit = book.scrollLimit(page);
-    offset = advanceAcrossPageGap(dt / (15 * SECONDS[speed]), limit);
+    offset = advanceAcrossGap(dt / (15 * SECONDS[speed]));
     if (offset >= limit) {
       if (page < 604) {
         // The top of the next page has reached the top of the reading window.
@@ -1002,31 +1026,66 @@ public final class ReaderActivity extends Activity {
     if (mode == Mode.SILENT) hud.postInvalidateDelayed(40);
   }
 
-  private float advanceAcrossPageGap(float distance, float pageLimit) {
-    float next = offset + distance;
-    if (page == 604 || next < book.bottom[page] || bitmap == null) return next;
-    int incomingWord = book.pageFirst[page + 1];
-    if (book.words.get(incomingWord - 1).surah() != book.words.get(incomingWord).surah())
-      return next;
-    Bitmap incoming = pageImage(page + 1);
-    if (incoming == null) return next;
+  // Decorated page openings expand the bottom of the clip as they enter the HUD.
+  // Use the same bounds for timing and drawing, including at low display positions.
+  private float previewExtraHeight(float seam, float scaledHeight) {
+    float heading = book.words.get(book.pageFirst[page + 1]).y() - book.top[page + 1];
+    float reveal =
+        Math.min(1, Math.min((Mushaf.WINDOW - seam) / .08f, (seam + Mushaf.PAGE_GAP) / .06f));
+    float extra = Math.max(0, reveal) * Math.max(0, Math.min(.13f, heading - .05f)) * scaledHeight;
+    float available = TRANSLATION_BOTTOM - height * 17 - 458
+        - TRANSLATION_GAP - MIN_TRANSLATION_LINE_HEIGHT;
+    return Math.min(extra, Math.max(0, available));
+  }
 
-    // Keep the normal pace until the last line clears the reading position. Resume it
-    // when the top of the next line reaches that same position in the scrolling window.
-    int incomingLine = book.lineAt(incomingWord);
-    float gapStart = book.lines.get(incomingLine - 1).bottomPx() / (float) bitmap.getHeight()
-        - SILENT_READING_ANCHOR;
-    float gapEnd = pageLimit + book.lines.get(incomingLine).topPx() / (float) incoming.getHeight()
-        - book.top[page + 1] - SILENT_READING_ANCHOR;
-    float start = Math.max(offset, gapStart);
-    if (next <= start || start >= gapEnd) return next;
-    float remaining = next - start;
-    float fasterDistance = Math.min(gapEnd - start, remaining * PAGE_GAP_SPEEDUP);
-    return start + fasterDistance + (remaining - fasterDistance / PAGE_GAP_SPEEDUP);
+  private boolean gapAtBottom(float start) {
+    int visiblePage = page;
+    float y = start + Mushaf.WINDOW;
+    Bitmap image = bitmap;
+    if (page < 604 && start >= book.bottom[page]) {
+      float scaledHeight = 446f * image.getHeight() / image.getWidth();
+      float seam = book.bottom[page] + Mushaf.WINDOW - start;
+      y += previewExtraHeight(seam, scaledHeight) / scaledHeight;
+      if (y < book.scrollLimit(page)) return true; // Page number and divider.
+      visiblePage++;
+      y = book.top[visiblePage] + y - book.scrollLimit(page);
+      image = pageImage(visiblePage);
+      if (image == null) return false;
+    }
+    // Printed line crops abut within a passage. The space between passages
+    // contains the surah heading and any unnumbered Basmala.
+    float pixel = y * image.getHeight();
+    for (int i = book.lineAt(book.pageFirst[visiblePage]); i < book.lines.size(); i++) {
+      Mushaf.PrintedLine line = book.lines.get(i);
+      if (line.page() != visiblePage) break;
+      if (pixel < line.bottomPx()) return pixel < line.topPx();
+    }
+    return visiblePage < 604;
+  }
+
+  private float advanceAcrossGap(float distance) {
+    float next = offset + distance;
+    if (bitmap == null || distance <= 0) return next;
+    boolean inGap = gapAtBottom(offset);
+    if (inGap) next = offset + distance * PAGE_GAP_SPEEDUP;
+    if (gapAtBottom(next) == inGap) return next;
+
+    // Split a frame that straddles an edge. The growing page preview makes
+    // the visible edge move nonlinearly, so locate it in scroll coordinates.
+    float low = offset, high = next;
+    for (int i = 0; i < 10; i++) {
+      float mid = (low + high) / 2;
+      if (gapAtBottom(mid) == inGap) low = mid;
+      else high = mid;
+    }
+    return high + (next - high) * (inGap ? 1 / PAGE_GAP_SPEEDUP : PAGE_GAP_SPEEDUP);
   }
 
   private final class Hud extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint menuPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Typeface menuBold = Typeface.create(Typeface.SERIF, Typeface.BOLD);
+    private final Drawable ornament = getDrawable(R.drawable.menu_ornament);
     private final TextPaint translationPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private StaticLayout translationLayout;
     private int translationAyah;
@@ -1041,6 +1100,8 @@ public final class ReaderActivity extends Activity {
 
     Hud() {
       super(ReaderActivity.this);
+      menuPaint.setTextAlign(Paint.Align.CENTER);
+      menuPaint.setStrokeWidth(1.5f);
       setBackgroundColor(Color.BLACK);
       setFocusableInTouchMode(true);
       setDefaultFocusHighlightEnabled(false);
@@ -1227,18 +1288,7 @@ public final class ReaderActivity extends Activity {
         float seam = end - start;
         boolean overlap = firstPage < 604 && start > book.bottom[firstPage];
         if (overlap) {
-          // Decorated openings need extra room for the first line below the surah heading.
-          float heading =
-              book.words.get(book.pageFirst[firstPage + 1]).y() - book.top[firstPage + 1];
-          float reveal =
-              Math.min(1, Math.min((Mushaf.WINDOW - seam) / .08f, (seam + Mushaf.PAGE_GAP) / .06f));
-          extraHeight =
-              Math.max(0, reveal) * Math.max(0, Math.min(.13f, heading - .05f)) * scaledHeight;
-          // At low display positions, a decorated page preview can grow into the translation area.
-          // Use the same preview bounds with translation on or off so toggling it never moves text.
-          float available = TRANSLATION_BOTTOM - height * 17 - 458
-              - TRANSLATION_GAP - MIN_TRANSLATION_LINE_HEIGHT;
-          extraHeight = Math.min(extraHeight, Math.max(0, available));
+          extraHeight = previewExtraHeight(seam, scaledHeight);
         }
         c.save();
         c.clipRect(12, 220, 458, 220 + destHeight + extraHeight);
@@ -1392,6 +1442,34 @@ public final class ReaderActivity extends Activity {
       c.restore();
     }
 
+    private void drawOrnament(Canvas c, int x, int y, int radius) {
+      ornament.setBounds(x - radius, y - radius, x + radius, y + radius);
+      ornament.draw(c);
+    }
+
+    private void drawMenuText(Canvas c, String text, int y, int size, boolean selected) {
+      menuPaint.setTypeface(selected ? menuBold : Typeface.SERIF);
+      menuPaint.setTextSize(size);
+      menuPaint.setColor(selected ? bright : quiet);
+      float width = menuPaint.measureText(text);
+      // Give long labels more room by moving the ornaments out before scaling the type.
+      int clearance = 40; // 29 px to the tip of the line plus space before the text.
+      int inset = Math.max(36, Math.min(68, (int) (240 - clearance - width / 2)));
+      int span = selected ? 480 - 2 * (inset + clearance) : 424;
+      if (width > span) menuPaint.setTextSize(size * span / width);
+      float baseline = y - (menuPaint.ascent() + menuPaint.descent()) / 2;
+      c.drawText(text, 240, baseline, menuPaint);
+      if (!selected) return;
+      drawSelectionMark(c, inset, y);
+      drawSelectionMark(c, 480 - inset, y);
+    }
+
+    private void drawSelectionMark(Canvas c, int x, int y) {
+      drawOrnament(c, x, y, 15);
+      c.drawLine(x - 29, y, x - 18, y, menuPaint);
+      c.drawLine(x + 18, y, x + 29, y, menuPaint);
+    }
+
     private void drawList(Canvas c) {
       boolean index = screen == Screen.SURAHS, settings = screen == Screen.SETTINGS;
       boolean choices = screen == Screen.CHOICE;
@@ -1439,19 +1517,25 @@ public final class ReaderActivity extends Activity {
           count = MENU.length;
         }
       }
-      label(c, ui.getString(title), 35, 169, 27, bright, Paint.Align.LEFT);
-      if (index)
-        label(
-            c,
-            ui.getString(R.string.index_count, surah, 114),
-            445,
-            169,
-            21,
-            quiet,
-            Paint.Align.RIGHT);
+      String heading = ui.getString(title);
+      if (index) {
+        // Keep the current number first in the fraction even within an RTL heading.
+        heading += "   \u2066" + ui.getString(R.string.index_count, surah, 114) + "\u2069";
+      }
+      drawMenuText(c, heading, 160, arabic ? 29 : 24, false);
+      menuPaint.setColor(Color.rgb(53, 127, 66));
+      c.drawLine(85, 197, 210, 197, menuPaint);
+      c.drawLine(270, 197, 395, 197, menuPaint);
+      drawOrnament(c, 240, 197, 20);
+      c.drawLine(125, 438, 228, 438, menuPaint);
+      c.drawLine(252, 438, 355, 438, menuPaint);
+      c.save();
+      c.rotate(45, 240, 438);
+      c.drawRect(236, 434, 244, 442, menuPaint);
+      c.restore();
       for (int row = 0; row < (choices ? count : 3); row++) {
         int i = choices ? row : Math.floorMod(current + row - 1, count);
-        int y = choices ? 320 + (2 * row - count + 1) * 34 : 252 + row * 68;
+        int y = choices ? 318 + (2 * row - count + 1) * 28 : 250 + row * 68;
         String s =
             switch (screen) {
               case SURAHS -> ui.getString(R.string.index_name, i + 1, surahName(i + 1));
@@ -1463,17 +1547,14 @@ public final class ReaderActivity extends Activity {
               case BOOKMARK_DELETE -> ui.getString(DELETE_ACTIONS[i]);
               default -> menuRow(i);
             };
-        int col = i == current ? bright : quiet;
-        if (i == current) {
-          paint.setColor(bright);
-          int edge = arabic ? 446 : 30;
-          c.drawRect(edge, y - 24, edge + 4, y + 6, paint);
-        }
-        label(c, s, 46, y, index ? 23 : 28, col, Paint.Align.LEFT);
         if (index) {
           String alternate = arabic ? book.names[i + 1] : book.arabic[i + 1];
-          label(c, alternate, 445, y, arabic ? 23 : 31, col, Paint.Align.RIGHT);
+          s += "  ·  " + alternate;
         }
+        int size = i == current ? 43 : 26;
+        if (arabic) size += 5;
+        if (choices && count == 4) size = Math.min(size, 32);
+        drawMenuText(c, s, y, size, i == current);
       }
       String hint;
       if (settings) hint = settingValue();
@@ -1483,7 +1564,7 @@ public final class ReaderActivity extends Activity {
       else if (screen == Screen.BOOKMARK_ACTIONS || screen == Screen.BOOKMARK_DELETE)
         hint = bookmarkName(bookmarkSlot, bookmark(bookmarkSlot));
       else hint = ui.getString(screen == Screen.MENU ? R.string.menu_hint : R.string.browse_hint);
-      label(c, hint, 240, 474, 20, quiet, Paint.Align.CENTER);
+      label(c, hint, 240, 489, 20, quiet, Paint.Align.CENTER);
     }
 
     private void drawBookmarkKeyboard(Canvas c) {

@@ -746,6 +746,40 @@ public final class RecordedRecitation extends InstrumentationTestCase {
     }
   }
 
+  public void testMicPreviewsNextPassageAsItEntersRowFour() throws Throwable {
+    Mushaf book = new Mushaf(activity.getAssets());
+    ReadingRows rows = new ReadingRows(book, activity.getAssets());
+    int top = 220 + activity.getSharedPreferences("reader", 0).getInt("height", 0) * 17;
+    selectSurah(1);
+    play(new short[0]);
+    for (int opening : new int[] {book.pageFirst[4], book.firstWord[3], book.firstWord[114]}) {
+      int line = book.lineAt(opening);
+      int matched = book.lines.get(line - 2).firstWord();
+      runTestOnUiThread(() -> {
+        activity.followAt(book.lines.get(line - 3).firstWord());
+        scrollAnimation().end();
+        activity.followAt(matched);
+        ValueAnimator preview = scrollAnimation();
+        assertTrue("Fast as soon as the break enters the bottom", preview.getDuration() < 100);
+        preview.end();
+      });
+      assertEquals("Preview must not advance recitation", matched, lockedWord());
+      Bitmap frame = hudFrame();
+      int row = rows.rowAtLine(line);
+      assertPrintedRow(frame, top + 144, rows.get(row), "First verse in row four");
+      assertPrintedRow(frame, top + 96, rows.get(row - 1), "Printed line or surah heading");
+      int last = book.lines.get(line - 1).firstWord();
+      runTestOnUiThread(() -> {
+        activity.followAt(last);
+        if (scrollAnimation() != null) {
+          assertEquals("Normal speed once text appears", 230L, scrollAnimation().getDuration());
+          scrollAnimation().end();
+        }
+      });
+      assertFollowingRows(book, last);
+    }
+  }
+
   public void testMatchedLinesScrollContinuouslyAcrossPageBreak() throws Throwable {
     Mushaf book = new Mushaf(activity.getAssets());
     int seam = book.lineAt(book.pageFirst[4]);
@@ -912,17 +946,21 @@ public final class RecordedRecitation extends InstrumentationTestCase {
 
   public void testFollowingUsesThePlainPrintedPage() throws Exception {
     play(read(new File(activity.getFilesDir(), "qa-112-1-604.pcm")));
-    await("page 604, Following  ·  112:1", 20000);
+    await("page 604, Juz 30, Following  ·  112:1", 20000);
     SystemClock.sleep(2200); // Let the final phrase finish decoding.
     Bitmap following = hudFrame();
     getInstrumentation().runOnMainSync(() -> hud.performClick());
     Bitmap plain = hudFrame();
     int height = activity.getSharedPreferences("reader", 0).getInt("height", 0);
     int top = 220 + height * 17;
-    Bitmap followedPage = Bitmap.createBitmap(following, 12, top, 446, 192);
-    Bitmap plainPage = Bitmap.createBitmap(plain, 12, top, 446, 192);
-    assertTrue(
-        "Recitation must preserve every pixel of the printed text", followedPage.sameAs(plainPage));
+    // Al-Ikhlas has only two printed lines. The mic preview brings Al-Falaq
+    // into row four, then manual reading centers the matched line again.
+    Mushaf book = new Mushaf(activity.getAssets());
+    ReadingRows rows = new ReadingRows(book, activity.getAssets());
+    int opening = rows.rowAtLine(book.lineAt(book.firstWord[113]));
+    assertPrintedRow(following, top + 144, rows.get(opening), "Al-Falaq during Al-Ikhlas");
+    assertPrintedRow(plain, top, rows.get(opening - 4), "Al-Ikhlas heading after stopping");
+    assertSameStrip(following, top, plain, top + 48, 144);
   }
 
   public void testSharedRefrainAsksForMoreWordsAndHoldsPage() throws Exception {
