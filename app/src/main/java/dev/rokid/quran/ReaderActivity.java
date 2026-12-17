@@ -63,8 +63,7 @@ public final class ReaderActivity extends Activity {
     R.string.silent_scroll,
     R.string.settings,
     R.string.full_page,
-    R.string.bookmarks,
-    R.string.english_translation
+    R.string.bookmarks
   };
   private static final int BOOKMARK_COUNT = 5;
   private static final int[] BOOKMARK_ACTIONS = {
@@ -78,7 +77,8 @@ public final class ReaderActivity extends Activity {
     R.string.reading_speed,
     R.string.app_language,
     R.string.audio_source,
-    R.string.mic_sensitivity
+    R.string.mic_sensitivity,
+    R.string.english_translation
   };
   private static final int[] DISPLAY = {
     R.string.move_up, R.string.center_display, R.string.move_down
@@ -636,10 +636,6 @@ public final class ReaderActivity extends Activity {
             bookmarkSlot = 0;
             screen = Screen.BOOKMARKS;
           }
-          case 6 -> {
-            showTranslation = !showTranslation;
-            prefs.edit().putBoolean("englishTranslation", showTranslation).apply();
-          }
         }
       }
       case BOOKMARKS -> {
@@ -716,6 +712,9 @@ public final class ReaderActivity extends Activity {
         } else if (SETTINGS[setting] == R.string.reading_speed) {
           speed = (speed + 1) % SPEED.length;
           save();
+        } else if (SETTINGS[setting] == R.string.english_translation) {
+          showTranslation = !showTranslation;
+          prefs.edit().putBoolean("englishTranslation", showTranslation).apply();
         } else {
           choice = savedChoice();
           screen = Screen.CHOICE;
@@ -881,7 +880,7 @@ public final class ReaderActivity extends Activity {
               case READER ->
                   ui.getString(
                       R.string.reader_label, surahName(displayedSurah()), page, juzLabel(page), footer());
-              case MENU -> ui.getString(R.string.menu_label, menuRow(menu));
+              case MENU -> ui.getString(R.string.menu_label, ui.getString(MENU[menu]));
               case BOOKMARKS -> bookmarkRow(bookmarkSlot);
               case BOOKMARK_ACTIONS -> ui.getString(BOOKMARK_ACTIONS[bookmarkAction]);
               case BOOKMARK_DELETE -> ui.getString(DELETE_ACTIONS[bookmarkAction]);
@@ -902,12 +901,6 @@ public final class ReaderActivity extends Activity {
       label = ui.getString(R.string.reader_battery, label, batteryText);
     hud.setContentDescription(label);
     hud.invalidate();
-  }
-
-  private String menuRow(int index) {
-    if (MENU[index] != R.string.english_translation) return ui.getString(MENU[index]);
-    return ui.getString(R.string.item_value, ui.getString(R.string.english_translation),
-        ui.getString(showTranslation ? R.string.translation_on : R.string.translation_off));
   }
 
   private Map<Integer, String> loadEnglishAyahs() {
@@ -986,6 +979,8 @@ public final class ReaderActivity extends Activity {
   private String settingValue() {
     if (SETTINGS[setting] == R.string.display) return displayHeight();
     if (SETTINGS[setting] == R.string.reading_speed) return ui.getString(SPEED[speed]);
+    if (SETTINGS[setting] == R.string.english_translation)
+      return ui.getString(showTranslation ? R.string.translation_on : R.string.translation_off);
     return choiceName(savedChoice());
   }
 
@@ -1545,7 +1540,7 @@ public final class ReaderActivity extends Activity {
               case BOOKMARKS -> bookmarkRow(i);
               case BOOKMARK_ACTIONS -> ui.getString(BOOKMARK_ACTIONS[i]);
               case BOOKMARK_DELETE -> ui.getString(DELETE_ACTIONS[i]);
-              default -> menuRow(i);
+              default -> ui.getString(MENU[i]);
             };
         if (index) {
           String alternate = arabic ? book.names[i + 1] : book.arabic[i + 1];

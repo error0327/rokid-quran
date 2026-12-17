@@ -115,8 +115,6 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
           assertEquals(first % 114 + 1, surah());
           reader.onBackPressed();
           swipe(t + 1400, 40, false);
-          assertEquals("Menu, English translation, Off", label());
-          swipe(t + 1450, 40, false);
           assertEquals("Menu, Bookmarks", label());
           swipe(t + 1500, 40, false);
           assertEquals("Menu, Full printed page", label());
@@ -243,6 +241,14 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
     });
   }
 
+  private void openTranslationSetting() {
+    reader.onBackPressed();
+    tabs(3);
+    assertEquals("Menu, Settings", label());
+    hud.performClick();
+    tabs(-1);
+  }
+
   public void testOfflineTranslationInSilentAndRecitationModes() throws Throwable {
     var drawnAyah = hud.getClass().getDeclaredField("translationAyah");
     drawnAyah.setAccessible(true);
@@ -252,12 +258,13 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
     mode.setAccessible(true);
     Mushaf book = new Mushaf(reader.getAssets());
     runTestOnUiThread(() -> {
-      reader.onBackPressed();
-      tabs(6);
-      assertEquals("Menu, English translation, Off", label());
+      openTranslationSetting();
+      assertEquals("English translation, Off", label());
       hud.performClick();
-      assertEquals("Menu, English translation, On", label());
-      tabs(-4);
+      assertEquals("English translation, On", label());
+      assertTrue(reader.getSharedPreferences("reader", 0).getBoolean("englishTranslation", false));
+      reader.onBackPressed();
+      tabs(2);
       hud.performClick();
       assertTrue(label(), label().contains("Auto-scroll"));
       hud.performClick();
@@ -277,10 +284,11 @@ public final class MenuSwipeTest extends InstrumentationTestCase {
       } catch (IllegalAccessException e) {
         throw new AssertionError(e);
       }
-      reader.onBackPressed();
-      tabs(6);
+      openTranslationSetting();
+      assertEquals("English translation, On", label());
       hud.performClick();
-      assertEquals("Menu, English translation, Off", label());
+      assertEquals("English translation, Off", label());
+      assertFalse(reader.getSharedPreferences("reader", 0).getBoolean("englishTranslation", true));
     });
   }
 
